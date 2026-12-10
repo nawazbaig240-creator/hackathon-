@@ -173,3 +173,20 @@ test("map-view setMarkerAppearance preserves root marker classes and updates inn
   assert.equal(badgeEl.className, "incident complete");
   assert.equal(badgeEl.textContent, "SEC-1 COMPLETE");
 });
+
+test("map-view generates distinct top-down SVG icons for all emergency vehicle types", () => {
+  const { getVehicleSvg } = require("../src/map-view");
+  const config = require("../src/config");
+  const types = Object.keys(config.VEHICLE_TYPES);
+  const svgs = types.map((t) => getVehicleSvg(t));
+
+  for (let i = 0; i < types.length; i++) {
+    assert.match(svgs[i], /^<svg[^>]*viewBox="0 0 64 96"/, `${types[i]} should be 64x96 top-down SVG`);
+  }
+
+  assert.equal(new Set(svgs).size, types.length, "Every vehicle type must have a distinct icon");
+  assert.match(svgs[types.indexOf("Ambulance")], /#dc2626/, "Ambulance should include red cross");
+  assert.match(svgs[types.indexOf("Police")], /POLICE/, "Police SUV should include POLICE marking");
+  assert.match(svgs[types.indexOf("Fire Engine")], /#e2e8f0/, "Fire Engine should include metallic ladder");
+  assert.match(svgs[types.indexOf("Rescue Unit")], /#f97316/, "Rescue Unit should include orange markings");
+});
