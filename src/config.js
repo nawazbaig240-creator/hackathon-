@@ -15,10 +15,20 @@
   const CENTER = Object.freeze([78.4867, 17.385]);
 
   const HYDERABAD_BOUNDS = Object.freeze({
-    minLng: 78.15,
-    maxLng: 78.75,
-    minLat: 17.15,
-    maxLat: 17.65
+    minLng: 78.22,
+    maxLng: 78.66,
+    minLat: 17.22,
+    maxLat: 17.58
+  });
+
+  const HYDERABAD_MAP_CONSTRAINTS = Object.freeze({
+    minZoom: 10.8,
+    maxZoom: 18,
+    renderWorldCopies: false,
+    maxBounds: Object.freeze([
+      Object.freeze([HYDERABAD_BOUNDS.minLng, HYDERABAD_BOUNDS.minLat]),
+      Object.freeze([HYDERABAD_BOUNDS.maxLng, HYDERABAD_BOUNDS.maxLat])
+    ])
   });
 
   const HYDERABAD_ZONES = Object.freeze([
@@ -140,6 +150,7 @@
   return {
     CENTER,
     HYDERABAD_BOUNDS,
+    HYDERABAD_MAP_CONSTRAINTS,
     HYDERABAD_ZONES,
     VEHICLE_TYPES,
     EMERGENCY_PROFILES,

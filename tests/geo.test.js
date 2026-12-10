@@ -74,3 +74,28 @@ test("synthesizeFallbackRoute generates valid multi-point corridor", () => {
   assert.ok(fb.distance > 0);
   assert.ok(fb.duration >= 30);
 });
+
+test("Hyderabad map constraints lock viewport and cover all fleet bases and zones", () => {
+  assert.equal(config.HYDERABAD_MAP_CONSTRAINTS.renderWorldCopies, false);
+  assert.ok(config.HYDERABAD_MAP_CONSTRAINTS.minZoom >= 10);
+  assert.deepEqual(config.HYDERABAD_MAP_CONSTRAINTS.maxBounds, [
+    [config.HYDERABAD_BOUNDS.minLng, config.HYDERABAD_BOUNDS.minLat],
+    [config.HYDERABAD_BOUNDS.maxLng, config.HYDERABAD_BOUNDS.maxLat]
+  ]);
+
+  for (const [, , , lng, lat] of config.FLEET_SEED) {
+    assert.equal(
+      geo.isWithinBounds([lng, lat], config.HYDERABAD_BOUNDS),
+      true,
+      `Fleet coordinate [${lng}, ${lat}] must be inside HYDERABAD_BOUNDS`
+    );
+  }
+
+  for (const zone of config.HYDERABAD_ZONES) {
+    assert.equal(
+      geo.isWithinBounds([zone.lng, zone.lat], config.HYDERABAD_BOUNDS),
+      true,
+      `Zone ${zone.id} must be inside HYDERABAD_BOUNDS`
+    );
+  }
+});

@@ -230,10 +230,11 @@
     if (!SR.isWithinBounds(rawPoint, SR.HYDERABAD_BOUNDS)) {
       tracker.warn(
         "location",
-        "Selected coordinates are outside the primary Hyderabad dispatch zone.",
+        "Rejected coordinates outside Hyderabad city bounds.",
         `${rawPoint[1].toFixed(4)}, ${rawPoint[0].toFixed(4)}`
       );
-      ui.showToast("Location is outside Hyderabad bounds; routing may fail.", "error");
+      ui.showToast("Location must be inside Hyderabad city bounds.", "error");
+      return;
     }
 
     if (pendingSnapController) {
@@ -516,6 +517,10 @@
         style: "mapbox://styles/mapbox/satellite-streets-v12",
         center: SR.CENTER,
         zoom: 12.2,
+        minZoom: SR.HYDERABAD_MAP_CONSTRAINTS.minZoom,
+        maxZoom: SR.HYDERABAD_MAP_CONSTRAINTS.maxZoom,
+        maxBounds: SR.HYDERABAD_MAP_CONSTRAINTS.maxBounds,
+        renderWorldCopies: SR.HYDERABAD_MAP_CONSTRAINTS.renderWorldCopies,
         pitch: 0,
         bearing: 0,
         antialias: true
