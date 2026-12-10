@@ -17,6 +17,12 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer((req, res) => {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8", Allow: "GET, HEAD" });
+    res.end("Method Not Allowed");
+    return;
+  }
+
   const reqPath = (req.url || "/").split("?")[0];
   const relative = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
   const resolved = path.resolve(ROOT_DIR, relative);
@@ -36,9 +42,11 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(resolved).toLowerCase();
     res.writeHead(200, {
       "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
-      "X-Content-Type-Options": "nosniff"
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer"
     });
-    res.end(data);
+    res.end(req.method === "HEAD" ? undefined : data);
   });
 });
 

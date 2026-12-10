@@ -97,3 +97,79 @@ test("UI controller updates unit progress rows incrementally without recreating 
   assert.equal(firstRowRef.children[1].attributes["aria-valuenow"], "55");
   assert.equal(firstRowRef.children[2].textContent, "55%");
 });
+
+test("UI controller caches active operations DOM and formats swarm preview", () => {
+  const { createUIController } = require("../src/ui");
+
+  function makeMockNode(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      children: [],
+      attributes: {},
+      addEventListener() {},
+      setAttribute(k, v) {
+        this.attributes[k] = String(v);
+      },
+      appendChild(child) {
+        this.children.push(child);
+      },
+      replaceChildren(...nodes) {
+        this.children = nodes;
+        this.replaceCount = (this.replaceCount || 0) + 1;
+      }
+    };
+  }
+
+  const activeOps = makeMockNode("div");
+  const swarmPreview = makeMockNode("div");
+  const mockDoc = {
+    createElement: makeMockNode,
+    getElementById(id) {
+      if (id === "activeOps") return activeOps;
+      if (id === "swarmPreview") return swarmPreview;
+      return null;
+    }
+  };
+
+  const ui = createUIController(mockDoc);
+  const ops = [{ id: "SEC-1", emergencyType: "Road accident", status: "En route" }];
+
+  ui.renderActiveOperations(ops, "SEC-1", () => {}, () => {});
+  ui.renderActiveOperations(ops, "SEC-1", () => {}, () => {});
+  assert.equal(activeOps.replaceCount, 1, "Unchanged operations should not recreate DOM");
+
+  ui.updateSwarmPreview({ Ambulance: 2, Police: 1 }, true);
+  assert.match(swarmPreview.textContent, /Auto-scaled.*3 units \(2 Ambulance, 1 Police\)/);
+
+  ui.updateSwarmPreview({}, false);
+  assert.match(swarmPreview.textContent, /Select at least 1 available service/);
+});
+
+test("map-view setMarkerAppearance preserves root marker classes and updates inner badge", () => {
+  const { createMapView } = require("../src/map-view");
+  const view = createMapView();
+
+  const badgeEl = { className: "incident active", textContent: "SEC-1 EN ROUTE" };
+  const rootEl = {
+    className: "incident-marker-root mapboxgl-marker mapboxgl-marker-anchor-center",
+    querySelector(sel) {
+      return sel === ".incident" ? badgeEl : null;
+    }
+  };
+  const fakeMarker = {
+    getElement() {
+      return rootEl;
+    }
+  };
+
+  view.setMarkerAppearance(fakeMarker, "SEC-1 COMPLETE", "complete");
+  assert.equal(
+    rootEl.className,
+    "incident-marker-root mapboxgl-marker mapboxgl-marker-anchor-center",
+    "Outer Mapbox marker classes must never be overwritten"
+  );
+  assert.equal(badgeEl.className, "incident complete");
+  assert.equal(badgeEl.textContent, "SEC-1 COMPLETE");
+});

@@ -1,13 +1,16 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://api.mapbox.com; style-src 'self' 'unsafe-inline' https://api.mapbox.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mapbox.com; connect-src 'self' https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://api.mapbox.com; style-src 'self' 'unsafe-inline' https://api.mapbox.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mapbox.com; connect-src 'self' https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'">
   <title>SwarmRelief Hyderabad Dispatch</title>
 
   <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.css">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700&display=swap">
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700&display=swap">
   <link rel="stylesheet" href="styles/main.css">
 
   <script defer src="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.js"></script>
@@ -17,8 +20,10 @@
   <script defer src="src/routing.js"></script>
   <script defer src="src/swarm.js"></script>
   <script defer src="src/ui.js"></script>
+  <script defer src="src/map-view.js"></script>
   <script defer src="src/main.js"></script>
 </head>
+
 <body>
   <a class="skip-link" href="#controls">Skip to dispatch controls</a>
 
@@ -152,6 +157,8 @@
           <div class="services" id="services"></div>
         </fieldset>
 
+        <div class="swarm-preview" id="swarmPreview" aria-live="polite"></div>
+
         <div class="dispatch-row">
           <button class="btn primary" id="dispatch" type="button" disabled>
             Select a location to dispatch
@@ -181,7 +188,8 @@
           </div>
         </div>
 
-        <div class="track" id="progressTrack" role="progressbar" aria-label="Operation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="track" id="progressTrack" role="progressbar" aria-label="Operation progress" aria-valuemin="0"
+          aria-valuemax="100" aria-valuenow="0">
           <div class="bar" id="bar"></div>
         </div>
 
@@ -230,4 +238,5 @@
 
   <div class="toast" id="toast" role="status" aria-live="assertive"></div>
 </body>
+
 </html>

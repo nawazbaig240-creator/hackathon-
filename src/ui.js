@@ -45,6 +45,7 @@
 
     const $ = (id) => documentRef.getElementById(id);
     const unitRowCache = new Map();
+    let lastOpsSignature = "";
     let toastTimer = null;
 
     function showToast(message, variant) {
@@ -251,9 +252,18 @@
       if (!container) return;
 
       if (!operations || operations.length === 0) {
-        container.replaceChildren();
+        if (lastOpsSignature !== "") {
+          lastOpsSignature = "";
+          container.replaceChildren();
+        }
         return;
       }
+
+      const signature = operations
+        .map((op) => `${op.id}:${op.status}:${op.id === activeOpId ? 1 : 0}`)
+        .join("|");
+      if (signature === lastOpsSignature) return;
+      lastOpsSignature = signature;
 
       const cards = operations.map((op) => {
         const isCurrent = op.id === activeOpId;
@@ -297,7 +307,7 @@
 
       if (filtered.length === 0) {
         list.replaceChildren(
-          el("p", {
+          el("li", {
             className: "empty-log",
             textContent: "No diagnostic events recorded for this filter."
           })
@@ -322,6 +332,27 @@
       list.replaceChildren(...nodes);
     }
 
+    function updateSwarmPreview(plan, autoSwarm) {
+      const box = $("swarmPreview");
+      if (!box) return;
+      const parts = [];
+      let total = 0;
+      const types = Object.keys(plan || {});
+      for (let i = 0; i < types.length; i++) {
+        const count = plan[types[i]] || 0;
+        if (count > 0) {
+          total += count;
+          parts.push(`${count} ${types[i]}`);
+        }
+      }
+      if (total === 0) {
+        box.textContent = "Select at least 1 available service to preview swarm allocation.";
+        return;
+      }
+      const modeLabel = autoSwarm ? "Auto-scaled" : "Manual";
+      box.textContent = `Planned swarm (${modeLabel}): ${total} ${total === 1 ? "unit" : "units"} (${parts.join(", ")})`;
+    }
+
     return {
       $,
       showToast,
@@ -334,7 +365,8 @@
       setLocationSelected,
       updateUnitsIncremental,
       renderActiveOperations,
-      renderErrorLog
+      renderErrorLog,
+      updateSwarmPreview
     };
   }
 
