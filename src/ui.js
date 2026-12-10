@@ -66,6 +66,25 @@
       if (track) track.setAttribute("aria-valuenow", String(clamped));
     }
 
+    function renderQuickChips(onSelectZone) {
+      const container = $("quickZoneChips");
+      if (!container) return;
+      const featuredIds = ["hitec-city", "banjara-hills", "charminar", "secunderabad"];
+      const chips = featuredIds
+        .map((id) => config.HYDERABAD_ZONES.find((z) => z.id === id))
+        .filter(Boolean)
+        .map((zone) => {
+          const chip = el("button", {
+            type: "button",
+            className: "zone-chip",
+            textContent: zone.name.split(" ")[0] === "HITEC" ? "HITEC City" : zone.name.split(" /")[0].replace(" Road No. 1", "").replace(" Station Road", "")
+          });
+          chip.addEventListener("click", () => onSelectZone(zone));
+          return chip;
+        });
+      container.replaceChildren(...chips);
+    }
+
     function renderZones() {
       const select = $("zoneSelect");
       if (!select) return;
@@ -307,6 +326,7 @@
       $,
       showToast,
       setProgress,
+      renderQuickChips,
       renderZones,
       renderServices,
       getCheckedServiceTypes,

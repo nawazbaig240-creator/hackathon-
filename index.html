@@ -23,8 +23,11 @@
   <a class="skip-link" href="#controls">Skip to dispatch controls</a>
 
   <header>
-    <h1 class="brand">Swarm<span>Relief</span></h1>
-    <span class="badge">Hyderabad, Telangana</span>
+    <div class="brand-wrap">
+      <span class="brand-mark" aria-hidden="true">✦</span>
+      <h1 class="brand">Swarm<span>Relief</span></h1>
+    </div>
+    <span class="badge">Hyderabad City Locked</span>
     <span class="badge live" id="routeModeBadge">● Road-only dispatch</span>
 
     <div class="header-actions">
@@ -40,6 +43,7 @@
   <main class="app">
     <div class="map-wrap">
       <div id="map" role="region" aria-label="Hyderabad emergency dispatch map"></div>
+      <div class="map-hint-pill" aria-hidden="true">Click any road in Hyderabad or pick a Quick Zone below</div>
       <div class="map-legend" aria-label="Route legend">
         <span class="legend-item"><span class="swatch route" aria-hidden="true"></span>Active road route</span>
         <span class="legend-item"><span class="swatch fallback" aria-hidden="true"></span>Fallback corridor</span>
@@ -48,10 +52,51 @@
     </div>
 
     <section class="controls" id="controls" aria-label="Dispatch controls">
+      <section class="panel location-panel" aria-labelledby="locationHeading">
+        <div class="panel-title">
+          <h2 id="locationHeading">Select emergency location</h2>
+          <span class="step" aria-hidden="true">1</span>
+        </div>
+
+        <p class="hint">
+          Click a road on the map, tap a popular Hyderabad zone, or enter coordinates.
+        </p>
+
+        <div class="quick-chips" id="quickZoneChips" aria-label="One-click Hyderabad landmarks"></div>
+
+        <label class="field" for="zoneSelect">All Hyderabad zones</label>
+        <div class="inline-action">
+          <select id="zoneSelect"></select>
+          <button class="btn" id="applyZone" type="button">Set zone</button>
+        </div>
+
+        <div class="coords-row">
+          <div>
+            <label class="field" for="latInput">Latitude</label>
+            <input id="latInput" type="number" step="0.00001" min="17.22" max="17.58" placeholder="17.38500">
+          </div>
+          <div>
+            <label class="field" for="lngInput">Longitude</label>
+            <input id="lngInput" type="number" step="0.00001" min="78.22" max="78.66" placeholder="78.48670">
+          </div>
+          <button class="btn" id="applyCoords" type="button">Set</button>
+        </div>
+
+        <div class="location-box" id="locationBox" aria-live="polite">
+          <span>No location selected.</span><br>
+          <span>Click a road on the map or pick a Quick Zone above.</span>
+        </div>
+
+        <div class="location-actions">
+          <button class="btn" id="useMapCenter" type="button">Pin map center</button>
+          <button class="btn" id="changeLocation" type="button">Focus map</button>
+        </div>
+      </section>
+
       <section class="panel emergency-panel" aria-labelledby="emergencyHeading">
         <div class="panel-title">
           <h2 id="emergencyHeading">Emergency and swarm config</h2>
-          <span class="step" aria-hidden="true">1</span>
+          <span class="step" aria-hidden="true">2</span>
         </div>
 
         <div class="field-grid">
@@ -109,7 +154,7 @@
 
         <div class="dispatch-row">
           <button class="btn primary" id="dispatch" type="button" disabled>
-            Dispatch swarm
+            Select a location to dispatch
           </button>
           <button class="btn" id="clear" type="button">Clear</button>
         </div>
@@ -146,45 +191,6 @@
 
         <div class="active-ops" id="activeOps" aria-label="Active operations"></div>
         <div class="units" id="units" aria-label="Dispatched unit progress"></div>
-      </section>
-
-      <section class="panel location-panel" aria-labelledby="locationHeading">
-        <div class="panel-title">
-          <h2 id="locationHeading">Select emergency location</h2>
-          <span class="step" aria-hidden="true">2</span>
-        </div>
-
-        <p class="hint">
-          Click near a road on the map, or use the keyboard controls below to pin a Hyderabad zone or exact coordinates.
-        </p>
-
-        <label class="field" for="zoneSelect">Quick Hyderabad zone</label>
-        <div class="inline-action">
-          <select id="zoneSelect"></select>
-          <button class="btn" id="applyZone" type="button">Set zone</button>
-        </div>
-
-        <div class="coords-row">
-          <div>
-            <label class="field" for="latInput">Latitude</label>
-            <input id="latInput" type="number" step="0.00001" min="17.22" max="17.58" placeholder="17.38500">
-          </div>
-          <div>
-            <label class="field" for="lngInput">Longitude</label>
-            <input id="lngInput" type="number" step="0.00001" min="78.22" max="78.66" placeholder="78.48670">
-          </div>
-          <button class="btn" id="applyCoords" type="button">Set</button>
-        </div>
-
-        <div class="location-box" id="locationBox" aria-live="polite">
-          <span>No location selected.</span><br>
-          <span>Click a road on the map or pick a Hyderabad zone.</span>
-        </div>
-
-        <div class="location-actions">
-          <button class="btn" id="useMapCenter" type="button">Pin map center</button>
-          <button class="btn" id="changeLocation" type="button">Focus map</button>
-        </div>
       </section>
     </section>
 

@@ -110,7 +110,7 @@
         type: "Feature",
         properties: {
           id: v.id,
-          colour: isDone ? "#43ed96" : v.isFallback ? "#ffc458" : "#ff5065"
+          colour: isDone ? "#34d399" : v.isFallback ? "#fbbf24" : "#f43f5e"
         },
         geometry: {
           type: "LineString",
@@ -148,7 +148,16 @@
     const btn = $("dispatch");
     if (!btn) return;
     const checked = ui.getCheckedServiceTypes();
-    btn.disabled = !pendingIncident || checked.length === 0;
+    if (!pendingIncident) {
+      btn.disabled = true;
+      btn.textContent = "Select a location to dispatch";
+    } else if (checked.length === 0) {
+      btn.disabled = true;
+      btn.textContent = "Select at least 1 service";
+    } else {
+      btn.disabled = false;
+      btn.textContent = "Dispatch swarm";
+    }
   }
 
   function refreshActivePanel() {
@@ -571,7 +580,7 @@
           type: "line",
           source: "routes",
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#051009", "line-width": 10, "line-opacity": 0.86 }
+          paint: { "line-color": "#0f172a", "line-width": 10, "line-opacity": 0.9 }
         });
 
         map.addLayer({
@@ -626,6 +635,10 @@
 
   function bindEvents() {
     ui.renderZones();
+    ui.renderQuickChips((zone) => {
+      if ($("zoneSelect")) $("zoneSelect").value = zone.id;
+      selectPoint([zone.lng, zone.lat], zone.name);
+    });
     applyRecommendedServices();
     refreshActivePanel();
 
