@@ -1,529 +1,134 @@
 <!doctype html>
 <html lang="en">
-
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://api.mapbox.com; style-src 'self' 'unsafe-inline' https://api.mapbox.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mapbox.com; connect-src 'self' https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'">
   <title>SwarmRelief Hyderabad Dispatch</title>
 
-  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.css" media="print"
-    onload="this.media='all'">
-  <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700&display=swap"
-    media="print" onload="this.media='all'">
-
-  <style>
-    :root {
-      --bg: #050b08;
-      --panel: #08150e;
-      --panel2: #0d2016;
-      --line: rgba(224, 255, 239, .16);
-      --text: #f3fff8;
-      --muted: #9eb4aa;
-      --green: #43ed96;
-      --red: #ff5065;
-      --amber: #ffc458;
-    }
-
-    * {
-      box-sizing: border-box
-    }
-
-    html,
-    body {
-      min-height: 100%;
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Inter, sans-serif;
-    }
-
-    body {
-      overflow: auto
-    }
-
-    button,
-    select,
-    input {
-      font: inherit
-    }
-
-    button {
-      cursor: pointer
-    }
-
-    header {
-      position: sticky;
-      z-index: 30;
-      top: 0;
-      height: 64px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      padding: 0 18px;
-      background: #020a06;
-      border-bottom: 1px solid var(--line);
-    }
-
-    .brand {
-      font: 700 20px "Space Grotesk", sans-serif
-    }
-
-    .brand span {
-      color: var(--green)
-    }
-
-    .badge {
-      padding: 7px 10px;
-      color: #cfe1d8;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      font-size: 11px;
-    }
-
-    .live {
-      color: var(--green)
-    }
-
-    .header-actions {
-      display: flex;
-      gap: 8px;
-      margin-left: auto;
-    }
-
-    .btn {
-      padding: 10px 12px;
-      color: #fff;
-      background: rgba(255, 255, 255, .055);
-      border: 1px solid var(--line);
-      border-radius: 9px;
-      font-size: 11px;
-      font-weight: 800;
-    }
-
-    .btn:hover {
-      border-color: rgba(67, 237, 150, .55)
-    }
-
-    .btn.primary {
-      color: #03170c;
-      background: var(--green);
-      border-color: var(--green);
-    }
-
-    .btn.danger {
-      color: #ffabb5;
-      border-color: rgba(255, 80, 101, .38);
-    }
-
-    .btn:disabled {
-      opacity: .45;
-      cursor: not-allowed;
-    }
-
-    .app {
-      display: flex;
-      flex-direction: column;
-      min-height: calc(100vh - 64px);
-      background: #061009;
-    }
-
-    #map {
-      order: 1;
-      position: relative;
-      width: 100%;
-      height: 60vh;
-      min-height: 440px;
-      flex: 0 0 auto;
-      background: #101a13;
-    }
-
-    .controls {
-      order: 2;
-      display: grid;
-      grid-template-columns: minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(260px, 1fr);
-      align-items: stretch;
-      gap: 12px;
-      padding: 14px;
-      background: #061009;
-      border-top: 1px solid var(--line);
-      box-shadow: 0 -12px 35px rgba(0, 0, 0, .3);
-    }
-
-    .panel {
-      min-width: 0;
-      padding: 14px;
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 13px;
-    }
-
-    .emergency-panel {
-      order: 1
-    }
-
-    .status-panel {
-      order: 2
-    }
-
-    .location-panel {
-      order: 3
-    }
-
-    .panel-title {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 11px;
-    }
-
-    .panel-title h2 {
-      margin: 0;
-      font-size: 13px;
-    }
-
-    .step {
-      display: grid;
-      place-items: center;
-      width: 23px;
-      height: 23px;
-      flex: 0 0 auto;
-      color: var(--green);
-      background: rgba(67, 237, 150, .13);
-      border-radius: 50%;
-      font-size: 10px;
-      font-weight: 800;
-    }
-
-    .hint {
-      margin: 0 0 10px;
-      color: var(--muted);
-      font-size: 10px;
-      line-height: 1.5;
-    }
-
-    .location-box {
-      min-height: 56px;
-      padding: 10px;
-      color: #d9e9e1;
-      background: var(--panel2);
-      border: 1px dashed rgba(67, 237, 150, .35);
-      border-radius: 9px;
-      font-size: 10px;
-      line-height: 1.5;
-    }
-
-    .location-box.selected {
-      border-style: solid;
-      border-color: var(--green);
-    }
-
-    label.field {
-      display: block;
-      margin: 11px 0 6px;
-      color: #cfe1d8;
-      font-size: 9px;
-      font-weight: 800;
-      text-transform: uppercase;
-    }
-
-    select,
-    input {
-      width: 100%;
-      padding: 10px;
-      color: #fff;
-      background: #11281c;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-    }
-
-    .services {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 7px;
-    }
-
-    .service {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      padding: 8px;
-      background: rgba(255, 255, 255, .035);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      font-size: 9px;
-    }
-
-    .service span:first-child {
-      font-size: 18px
-    }
-
-    .service input {
-      width: 15px;
-      margin-left: auto;
-      accent-color: var(--green);
-    }
-
-    .dispatch-row {
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 7px;
-      margin-top: 12px;
-    }
-
-    .dispatch-row .btn {
-      padding: 11px
-    }
-
-    .status-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 6px;
-    }
-
-    .metric {
-      padding: 9px 3px;
-      text-align: center;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-    }
-
-    .metric b {
-      display: block;
-      font-size: 17px;
-    }
-
-    .metric span {
-      color: var(--muted);
-      font-size: 8px;
-    }
-
-    .track {
-      width: min(170px, 75%);
-      height: 5px;
-      margin: 12px auto 0;
-      overflow: hidden;
-      background: #183428;
-      border-radius: 999px;
-    }
-
-    .bar {
-      width: 0;
-      height: 100%;
-      background: linear-gradient(90deg, #0b8e52, var(--green));
-      border-radius: 999px;
-      transition: width .2s;
-    }
-
-    .stage {
-      margin: 9px 0 0;
-      color: var(--muted);
-      font-size: 9px;
-      line-height: 1.5;
-    }
-
-    .units {
-      max-height: 112px;
-      overflow: auto;
-      margin-top: 8px;
-    }
-
-    .unit {
-      display: grid;
-      grid-template-columns: 76px 1fr 30px;
-      gap: 5px;
-      align-items: center;
-      margin-top: 5px;
-      font-size: 8px;
-    }
-
-    .mini {
-      height: 3px;
-      overflow: hidden;
-      background: #183428;
-      border-radius: 99px;
-    }
-
-    .mini i {
-      display: block;
-      height: 100%;
-      background: var(--red);
-    }
-
-    .incident {
-      padding: 7px 9px;
-      color: #fff;
-      white-space: nowrap;
-      background: var(--red);
-      border: 2px solid #fff;
-      border-radius: 7px;
-      box-shadow: 0 0 0 9px rgba(255, 80, 101, .16);
-      font-size: 9px;
-      font-weight: 900;
-    }
-
-    .incident.active {
-      color: #241300;
-      background: var(--amber);
-    }
-
-    .incident.complete {
-      color: #03170c;
-      background: var(--green);
-    }
-
-    .mapboxgl-ctrl-bottom-left {
-      display: none
-    }
-
-    .toast {
-      position: fixed;
-      z-index: 80;
-      top: 76px;
-      left: 50%;
-      max-width: calc(100vw - 24px);
-      padding: 10px 14px;
-      color: #fff;
-      background: #071a11;
-      border: 1px solid rgba(67, 237, 150, .45);
-      border-radius: 8px;
-      opacity: 0;
-      transform: translate(-50%, -10px);
-      transition: .2s;
-      pointer-events: none;
-      text-align: center;
-      font-size: 10px;
-    }
-
-    .toast.show {
-      opacity: 1;
-      transform: translate(-50%, 0);
-    }
-
-    @media(max-width:960px) {
-      #map {
-        height: 56vh;
-        min-height: 390px;
-      }
-
-      .controls {
-        grid-template-columns: 1fr 1fr;
-      }
-
-      .emergency-panel {
-        grid-column: 1/-1
-      }
-    }
-
-    @media(max-width:620px) {
-      header {
-        padding: 0 9px
-      }
-
-      .badge {
-        display: none
-      }
-
-      .brand {
-        font-size: 18px
-      }
-
-      #map {
-        height: 52vh;
-        min-height: 350px;
-      }
-
-      .controls {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding: 10px;
-      }
-
-      .emergency-panel {
-        order: 1
-      }
-
-      .status-panel {
-        order: 2
-      }
-
-      .location-panel {
-        order: 3
-      }
-
-      .services {
-        grid-template-columns: 1fr 1fr
-      }
-
-      .header-actions .btn:first-child {
-        display: none
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700&display=swap">
+  <link rel="stylesheet" href="styles/main.css">
+
+  <script defer src="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.js"></script>
+  <script defer src="src/config.js"></script>
+  <script defer src="src/error-tracker.js"></script>
+  <script defer src="src/geo.js"></script>
+  <script defer src="src/routing.js"></script>
+  <script defer src="src/swarm.js"></script>
+  <script defer src="src/ui.js"></script>
+  <script defer src="src/main.js"></script>
 </head>
-
 <body>
+  <a class="skip-link" href="#controls">Skip to dispatch controls</a>
+
   <header>
-    <div class="brand">Swarm<span>Relief</span></div>
-    <div class="badge">Hyderabad, Telangana</div>
-    <div class="badge live">● Road-only dispatch</div>
+    <h1 class="brand">Swarm<span>Relief</span></h1>
+    <span class="badge">Hyderabad, Telangana</span>
+    <span class="badge live" id="routeModeBadge">● Road-only dispatch</span>
 
     <div class="header-actions">
       <button class="btn" id="locate" type="button">Locate fleet</button>
-      <button class="btn danger" id="reset" type="button">Reset</button>
+      <button class="btn" id="toggleDiagnostics" type="button" aria-expanded="false" aria-controls="diagnosticsPanel">
+        Diagnostics <span class="count-badge" id="errorCountBadge">0</span>
+      </button>
+      <button class="btn" id="openSettings" type="button">API Token</button>
+      <button class="btn danger" id="reset" type="button">Reset all</button>
     </div>
   </header>
 
   <main class="app">
-    <div id="map" aria-label="Hyderabad emergency dispatch map"></div>
+    <div class="map-wrap">
+      <div id="map" role="region" aria-label="Hyderabad emergency dispatch map"></div>
+      <div class="map-legend" aria-label="Route legend">
+        <span class="legend-item"><span class="swatch route" aria-hidden="true"></span>Active road route</span>
+        <span class="legend-item"><span class="swatch fallback" aria-hidden="true"></span>Fallback corridor</span>
+        <span class="legend-item"><span class="swatch done" aria-hidden="true"></span>Arrived / rescued</span>
+      </div>
+    </div>
 
-    <section class="controls">
-      <section class="panel emergency-panel">
+    <section class="controls" id="controls" aria-label="Dispatch controls">
+      <section class="panel emergency-panel" aria-labelledby="emergencyHeading">
         <div class="panel-title">
-          <h2>Emergency and services</h2>
-          <span class="step">1</span>
+          <h2 id="emergencyHeading">Emergency and swarm config</h2>
+          <span class="step" aria-hidden="true">1</span>
         </div>
 
-        <label class="field" for="etype">Emergency type</label>
-        <select id="etype">
-          <option>Road accident</option>
-          <option>Building fire</option>
-          <option>Medical emergency</option>
-          <option>Urban flood</option>
-          <option>Building collapse</option>
-          <option>Security incident</option>
-        </select>
+        <div class="field-grid">
+          <div>
+            <label class="field" for="etype">Emergency type</label>
+            <select id="etype">
+              <option value="Road accident">Road accident</option>
+              <option value="Building fire">Building fire</option>
+              <option value="Medical emergency">Medical emergency</option>
+              <option value="Urban flood">Urban flood</option>
+              <option value="Building collapse">Building collapse</option>
+              <option value="Security incident">Security incident</option>
+            </select>
+          </div>
+          <div>
+            <label class="field" for="severity">Severity level</label>
+            <select id="severity">
+              <option value="Low">Low</option>
+              <option value="Moderate" selected>Moderate</option>
+              <option value="High">High</option>
+              <option value="Critical">Critical</option>
+            </select>
+          </div>
+        </div>
 
-        <label class="field">Services required</label>
-        <div class="services" id="services"></div>
+        <div class="field-grid">
+          <div>
+            <label class="field" for="people">People needing help (1–500)</label>
+            <input id="people" type="number" min="1" max="500" step="1" value="8">
+          </div>
+          <div>
+            <label class="field" for="simSpeed">Simulation speed</label>
+            <select id="simSpeed">
+              <option value="10">10x speed</option>
+              <option value="25" selected>25x speed</option>
+              <option value="50">50x speed</option>
+            </select>
+          </div>
+        </div>
 
-        <label class="field" for="people">People requiring assistance</label>
-        <input id="people" type="number" min="1" max="500" value="8">
+        <label class="toggle-row" for="autoSwarm">
+          <input id="autoSwarm" type="checkbox" checked>
+          <span>Auto-scale swarm units by severity &amp; casualties</span>
+        </label>
+
+        <label class="toggle-row" for="allowFallback">
+          <input id="allowFallback" type="checkbox" checked>
+          <span>Use local arterial fallback if Mapbox is offline</span>
+        </label>
+
+        <fieldset class="field-group">
+          <legend>Services required</legend>
+          <div class="services" id="services"></div>
+        </fieldset>
 
         <div class="dispatch-row">
           <button class="btn primary" id="dispatch" type="button" disabled>
-            Dispatch selected services
+            Dispatch swarm
           </button>
           <button class="btn" id="clear" type="button">Clear</button>
         </div>
       </section>
 
-      <section class="panel status-panel">
+      <section class="panel status-panel" aria-labelledby="statusHeading">
         <div class="panel-title">
-          <h2>Operation status</h2>
-          <span class="badge live" id="status">Standby</span>
+          <h2 id="statusHeading">Swarm operation status</h2>
+          <span class="badge live" id="status" aria-live="polite">Standby</span>
         </div>
 
         <div class="status-grid">
           <div class="metric">
-            <b id="available">0</b>
+            <b id="available">30</b>
             <span>Available</span>
           </div>
           <div class="metric">
             <b id="eta">--</b>
-            <span>Arrival</span>
+            <span>Max ETA</span>
           </div>
           <div class="metric">
             <b id="rescued">0</b>
@@ -531,915 +136,92 @@
           </div>
         </div>
 
-        <div class="track">
+        <div class="track" id="progressTrack" role="progressbar" aria-label="Operation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
           <div class="bar" id="bar"></div>
         </div>
 
-        <p class="stage" id="stage">
-          Select an emergency location on the map.
+        <p class="stage" id="stage" aria-live="polite">
+          Select an emergency location on the map or via Quick Zone.
         </p>
 
-        <div class="units" id="units"></div>
+        <div class="active-ops" id="activeOps" aria-label="Active operations"></div>
+        <div class="units" id="units" aria-label="Dispatched unit progress"></div>
       </section>
 
-      <section class="panel location-panel">
+      <section class="panel location-panel" aria-labelledby="locationHeading">
         <div class="panel-title">
-          <h2>Select emergency location</h2>
-          <span class="step">2</span>
+          <h2 id="locationHeading">Select emergency location</h2>
+          <span class="step" aria-hidden="true">2</span>
         </div>
 
         <p class="hint">
-          Click near a road on the map. The point is snapped to Mapbox's drivable road network before dispatch.
+          Click near a road on the map, or use the keyboard controls below to pin a Hyderabad zone or exact coordinates.
         </p>
 
-        <div class="location-box" id="locationBox">
-          No location selected.<br>
-          Click a road on the map above.
+        <label class="field" for="zoneSelect">Quick Hyderabad zone</label>
+        <div class="inline-action">
+          <select id="zoneSelect"></select>
+          <button class="btn" id="applyZone" type="button">Set zone</button>
         </div>
 
-        <button class="btn" id="changeLocation" type="button" style="width:100%;margin-top:8px">
-          Select another location
-        </button>
+        <div class="coords-row">
+          <div>
+            <label class="field" for="latInput">Latitude</label>
+            <input id="latInput" type="number" step="0.00001" min="-90" max="90" placeholder="17.38500">
+          </div>
+          <div>
+            <label class="field" for="lngInput">Longitude</label>
+            <input id="lngInput" type="number" step="0.00001" min="-180" max="180" placeholder="78.48670">
+          </div>
+          <button class="btn" id="applyCoords" type="button">Set</button>
+        </div>
+
+        <div class="location-box" id="locationBox" aria-live="polite">
+          <span>No location selected.</span><br>
+          <span>Click a road on the map or pick a Hyderabad zone.</span>
+        </div>
+
+        <div class="location-actions">
+          <button class="btn" id="useMapCenter" type="button">Pin map center</button>
+          <button class="btn" id="changeLocation" type="button">Focus map</button>
+        </div>
       </section>
+    </section>
+
+    <section class="diagnostics-panel" id="diagnosticsPanel" aria-labelledby="diagHeading" hidden>
+      <div class="diagnostics-head">
+        <h2 id="diagHeading">Diagnostics &amp; Error Tracker</h2>
+        <div class="diagnostics-tools">
+          <label class="sr-only" for="logFilter">Filter severity</label>
+          <select id="logFilter" aria-label="Filter log severity">
+            <option value="all">All events</option>
+            <option value="error">Errors only</option>
+            <option value="warn">Warnings only</option>
+            <option value="info">Info only</option>
+          </select>
+          <button class="btn" id="exportErrors" type="button">Export JSON</button>
+          <button class="btn" id="clearErrors" type="button">Clear log</button>
+          <button class="btn" id="closeDiagnostics" type="button">Close</button>
+        </div>
+      </div>
+      <ul class="error-list" id="errorList" aria-live="polite"></ul>
     </section>
   </main>
 
-  <div class="toast" id="toast"></div>
-
-  <script src="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.js"></script>
-  <script>
-    "use strict";
-
-    const TOKEN = "pk.eyJ1IjoibmF3YXpiYWlnMjQwIiwiYSI6ImNteGg2NjB3YzBkZWQyeHFyb2p4dDU3bG0ifQ.fh33Ns0QB5F-z2Tgf80ucA";
-    mapboxgl.accessToken = TOKEN;
-
-    const $ = id => document.getElementById(id);
-    const CENTER = [78.4867, 17.3850];
-
-    const TYPES = {
-      Ambulance: { icon: "🚑", short: "AMB", colour: "#ffffff" },
-      "Fire Engine": { icon: "🚒", short: "FIRE", colour: "#ff354d" },
-      Police: { icon: "🚓", short: "POL", colour: "#4f9dff" },
-      "Rescue Unit": { icon: "🚐", short: "RES", colour: "#ffc458" },
-      "Supply Truck": { icon: "🚚", short: "SUP", colour: "#43ed96" }
-    };
-
-    const RECOMMENDED = {
-      "Road accident": ["Ambulance", "Police"],
-      "Building fire": ["Fire Engine", "Ambulance", "Police"],
-      "Medical emergency": ["Ambulance"],
-      "Urban flood": ["Rescue Unit", "Ambulance", "Supply Truck"],
-      "Building collapse": ["Rescue Unit", "Ambulance", "Fire Engine", "Police"],
-      "Security incident": ["Police", "Ambulance"]
-    };
-
-    const fleetData = [
-      ["AMB-01", "Ambulance", "NIMS Punjagutta", 78.4507, 17.4240],
-      ["AMB-02", "Ambulance", "Gandhi Hospital", 78.4983, 17.4239],
-      ["AMB-03", "Ambulance", "Apollo Jubilee Hills", 78.4128, 17.4152],
-      ["AMB-04", "Ambulance", "Osmania Hospital", 78.4747, 17.3715],
-      ["AMB-05", "Ambulance", "Yashoda Hospital", 78.5004, 17.4407],
-      ["AMB-06", "Ambulance", "CARE Banjara Hills", 78.4394, 17.4120],
-      ["AMB-07", "Ambulance", "KIMS Secunderabad", 78.4874, 17.4375],
-      ["AMB-08", "Ambulance", "Continental Gachibowli", 78.3390, 17.4173],
-      ["AMB-09", "Ambulance", "AIG Gachibowli", 78.3675, 17.4421],
-      ["AMB-10", "Ambulance", "Sunshine Gachibowli", 78.3568, 17.4381],
-
-      ["FIRE-01", "Fire Engine", "Secunderabad Fire Station", 78.5010, 17.4392],
-      ["FIRE-02", "Fire Engine", "Madhapur Fire Station", 78.3915, 17.4483],
-      ["FIRE-03", "Fire Engine", "Gowliguda Fire Station", 78.4820, 17.3792],
-      ["FIRE-04", "Fire Engine", "Film Nagar Fire Station", 78.4055, 17.4168],
-      ["FIRE-05", "Fire Engine", "Musheerabad Fire Station", 78.4990, 17.4148],
-
-      ["POL-01", "Police", "Banjara Hills Police", 78.4483, 17.4126],
-      ["POL-02", "Police", "Abids Police", 78.4744, 17.3930],
-      ["POL-03", "Police", "Charminar Police", 78.4747, 17.3616],
-      ["POL-04", "Police", "Gachibowli Police", 78.3489, 17.4401],
-      ["POL-05", "Police", "Madhapur Police", 78.3914, 17.4498],
-      ["POL-06", "Police", "Begumpet Police", 78.4677, 17.4435],
-      ["POL-07", "Police", "Jubilee Hills Police", 78.4077, 17.4300],
-      ["POL-08", "Police", "Nampally Police", 78.4674, 17.3862],
-
-      ["RES-01", "Rescue Unit", "Tank Bund Rescue", 78.4809, 17.4156],
-      ["RES-02", "Rescue Unit", "Mehdipatnam Rescue", 78.4398, 17.3956],
-      ["RES-03", "Rescue Unit", "Kukatpally Rescue", 78.3990, 17.4930],
-      ["RES-04", "Rescue Unit", "HITEC City Rescue", 78.3762, 17.4474],
-
-      ["SUP-01", "Supply Truck", "Sanath Nagar Supply", 78.4437, 17.4564],
-      ["SUP-02", "Supply Truck", "Malakpet Supply", 78.5006, 17.3734],
-      ["SUP-03", "Supply Truck", "Secunderabad Supply", 78.4920, 17.4310]
-    ];
-
-    let vehicles = fleetData.map(([id, type, base, lng, lat]) => ({
-      id, type, base, lng, lat,
-      home: [lng, lat],
-      status: "Available",
-      bearing: 0,
-      route: null,
-      prepared: null,
-      progress: 0
-    }));
-
-    let incident = null;
-    let incidentMarker = null;
-    let dispatched = [];
-    let animationId = null;
-    let rescueTimer = null;
-    let running = false;
-    let operationId = 0;
-    let mapReady = false;
-
-    const map = new mapboxgl.Map({
-      container: "map",
-      style: "mapbox://styles/mapbox/satellite-streets-v12",
-      center: CENTER,
-      zoom: 12.2,
-      pitch: 0,
-      bearing: 0,
-      antialias: true
-    });
-
-    map.addControl(new mapboxgl.NavigationControl(), "bottom-right");
-    map.addControl(new mapboxgl.FullscreenControl(), "bottom-right");
-
-    function toast(text) {
-      clearTimeout(toast.timer);
-      $("toast").textContent = text;
-      $("toast").classList.add("show");
-      toast.timer = setTimeout(() => $("toast").classList.remove("show"), 2800);
-    }
-
-    function clamp(value, min, max) {
-      return Math.max(min, Math.min(max, value));
-    }
-
-    function radians(value) {
-      return value * Math.PI / 180;
-    }
-
-    function distance(a, b) {
-      const radius = 6371000;
-      const deltaLat = radians(b[1] - a[1]);
-      const deltaLng = radians(b[0] - a[0]);
-      const latA = radians(a[1]);
-      const latB = radians(b[1]);
-
-      const h =
-        Math.sin(deltaLat / 2) ** 2 +
-        Math.cos(latA) * Math.cos(latB) * Math.sin(deltaLng / 2) ** 2;
-
-      return 2 * radius * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
-    }
-
-    function routeBearing(a, b) {
-      const latA = radians(a[1]);
-      const latB = radians(b[1]);
-      const lngDelta = radians(b[0] - a[0]);
-
-      const angle = Math.atan2(
-        Math.sin(lngDelta) * Math.cos(latB),
-        Math.cos(latA) * Math.sin(latB) -
-        Math.sin(latA) * Math.cos(latB) * Math.cos(lngDelta)
-      );
-
-      return (angle * 180 / Math.PI + 360) % 360;
-    }
-
-    function prepareRoute(coordinates) {
-      const cumulative = [0];
-      let total = 0;
-
-      for (let i = 1; i < coordinates.length; i++) {
-        total += distance(coordinates[i - 1], coordinates[i]);
-        cumulative.push(total);
-      }
-
-      return { coordinates, cumulative, total };
-    }
-
-    function sampleRoute(prepared, ratio) {
-      if (!prepared || prepared.coordinates.length < 2) {
-        throw new Error("Invalid road route");
-      }
-
-      const target = prepared.total * clamp(ratio, 0, 1);
-      let low = 1;
-      let high = prepared.cumulative.length - 1;
-
-      while (low < high) {
-        const middle = (low + high) >> 1;
-        if (prepared.cumulative[middle] < target) low = middle + 1;
-        else high = middle;
-      }
-
-      const endIndex = low;
-      const startIndex = endIndex - 1;
-      const start = prepared.coordinates[startIndex];
-      const end = prepared.coordinates[endIndex];
-      const segmentStart = prepared.cumulative[startIndex];
-      const segmentLength = prepared.cumulative[endIndex] - segmentStart;
-      const local = segmentLength ? (target - segmentStart) / segmentLength : 0;
-
-      return {
-        point: [
-          start[0] + (end[0] - start[0]) * local,
-          start[1] + (end[1] - start[1]) * local
-        ],
-        bearing: routeBearing(start, end)
-      };
-    }
-
-    async function getRoute(start, end) {
-      const coordinates =
-        `${start[0]},${start[1]};${end[0]},${end[1]}`;
-
-      const url =
-        "https://api.mapbox.com/directions/v5/mapbox/driving-traffic/" +
-        coordinates +
-        "?geometries=geojson" +
-        "&overview=full" +
-        "&steps=true" +
-        "&alternatives=false" +
-        "&continue_straight=true" +
-        "&access_token=" + encodeURIComponent(TOKEN);
-
-      const response = await fetch(url);
-      const data = await response.json().catch(() => ({}));
-      const route = data.routes?.[0];
-      const geometry = route?.geometry?.coordinates;
-
-      if (!response.ok || !Array.isArray(geometry) || geometry.length < 2) {
-        throw new Error(data.message || "No drivable road route was found");
-      }
-
-      return {
-        coordinates: geometry,
-        duration: route.duration,
-        distance: route.distance,
-        start: data.waypoints?.[0]?.location || geometry[0],
-        end: data.waypoints?.[1]?.location || geometry[geometry.length - 1]
-      };
-    }
-
-    async function snapToRoad(point) {
-      const nearby = [point[0] + 0.00045, point[1]];
-      const shortRoute = await getRoute(point, nearby);
-
-      if (!shortRoute.start) {
-        throw new Error("No drivable road was found near this point");
-      }
-
-      return shortRoute.start;
-    }
-
-    function createVehicleImage(type) {
-      const canvas = document.createElement("canvas");
-      canvas.width = 160;
-      canvas.height = 90;
-      const context = canvas.getContext("2d");
-
-      context.scale(2, 2);
-      context.fillStyle = TYPES[type].colour;
-      context.strokeStyle = "#06110b";
-      context.lineWidth = 2;
-
-      context.beginPath();
-      context.roundRect(5, 11, 51, 22, 5);
-      context.fill();
-      context.stroke();
-
-      context.beginPath();
-      context.moveTo(56, 14);
-      context.lineTo(72, 22);
-      context.lineTo(56, 30);
-      context.closePath();
-      context.fill();
-      context.stroke();
-
-      context.fillStyle = "#06110b";
-      context.font = "800 8px Inter";
-      context.textAlign = "center";
-      context.fillText(TYPES[type].short, 31, 25);
-
-      context.beginPath();
-      context.arc(18, 34, 4, 0, Math.PI * 2);
-      context.arc(50, 34, 4, 0, Math.PI * 2);
-      context.fill();
-
-      return context.getImageData(0, 0, canvas.width, canvas.height);
-    }
-
-    function vehicleGeoJSON() {
-      return {
-        type: "FeatureCollection",
-        features: vehicles.map(vehicle => ({
-          type: "Feature",
-          properties: {
-            id: vehicle.id,
-            type: vehicle.type,
-            bearing: vehicle.bearing
-          },
-          geometry: {
-            type: "Point",
-            coordinates: [vehicle.lng, vehicle.lat]
-          }
-        }))
-      };
-    }
-
-    function updateVehicleSource() {
-      map.getSource("vehicles")?.setData(vehicleGeoJSON());
-    }
-
-    function updateRouteSource(done = false) {
-      map.getSource("routes")?.setData({
-        type: "FeatureCollection",
-        features: dispatched
-          .filter(vehicle => vehicle.route)
-          .map(vehicle => ({
-            type: "Feature",
-            properties: {
-              id: vehicle.id,
-              colour: done ? "#43ed96" : "#ff5065"
-            },
-            geometry: {
-              type: "LineString",
-              coordinates: vehicle.route
-            }
-          }))
-      });
-    }
-
-    function renderServices() {
-      $("services").innerHTML = Object.keys(TYPES).map(type => {
-        const count = vehicles.filter(vehicle =>
-          vehicle.type === type && vehicle.status === "Available"
-        ).length;
-
-        return `
-      <label class="service">
-        <span>${TYPES[type].icon}</span>
-        <span>
-          ${type}<br>
-          <small>${count} available</small>
-        </span>
-        <input type="checkbox" value="${type}" ${count ? "" : "disabled"}>
-      </label>
-    `;
-      }).join("");
-
-      applyRecommended();
-    }
-
-    function applyRecommended() {
-      const recommended = new Set(RECOMMENDED[$("etype").value] || []);
-
-      document.querySelectorAll("#services input").forEach(input => {
-        input.checked = !input.disabled && recommended.has(input.value);
-      });
-    }
-
-    function updateStatus() {
-      $("available").textContent = vehicles.filter(
-        vehicle => vehicle.status === "Available"
-      ).length;
-
-      $("units").innerHTML = dispatched.map(vehicle => `
-    <div class="unit">
-      <span>${vehicle.id}</span>
-      <span class="mini">
-        <i style="width:${vehicle.progress}%"></i>
-      </span>
-      <span>${vehicle.progress}%</span>
+  <dialog class="token-dialog" id="tokenDialog" aria-labelledby="tokenDialogTitle">
+    <h2 id="tokenDialogTitle" class="dialog-title">Mapbox Public Token Settings</h2>
+    <p class="hint">
+      Enter a publishable Mapbox token (<code>pk.*</code>) stored only in your browser's localStorage.
+    </p>
+    <label class="field" for="tokenInput">Mapbox public access token</label>
+    <input id="tokenInput" type="text" autocomplete="off" spellcheck="false" placeholder="pk.eyJ1...">
+    <div class="dialog-actions">
+      <button class="btn" id="resetToken" type="button">Restore default</button>
+      <button class="btn" id="closeTokenDialog" type="button">Cancel</button>
+      <button class="btn primary" id="saveToken" type="button">Save token</button>
     </div>
-  `).join("");
-    }
+  </dialog>
 
-    function chosenVehicles() {
-      if (!incident) return [];
-
-      const types = [
-        ...document.querySelectorAll("#services input:checked")
-      ].map(input => input.value);
-
-      return types.map(type =>
-        vehicles
-          .filter(vehicle =>
-            vehicle.type === type && vehicle.status === "Available"
-          )
-          .sort((first, second) =>
-            distance([first.lng, first.lat], [incident.lng, incident.lat]) -
-            distance([second.lng, second.lat], [incident.lng, incident.lat])
-          )[0]
-      ).filter(Boolean);
-    }
-
-    function setIncident(text, cssClass = "") {
-      incidentMarker?.remove();
-
-      const element = document.createElement("div");
-      element.className = `incident ${cssClass}`;
-      element.textContent = text;
-
-      incidentMarker = new mapboxgl.Marker({
-        element,
-        anchor: "center",
-        pitchAlignment: "map",
-        rotationAlignment: "map"
-      })
-        .setLngLat([incident.lng, incident.lat])
-        .addTo(map);
-    }
-
-    function updateIncident(text, cssClass = "") {
-      if (!incidentMarker) return;
-      const element = incidentMarker.getElement();
-      element.className = `incident ${cssClass}`;
-      element.textContent = text;
-      incidentMarker.setLngLat([incident.lng, incident.lat]);
-    }
-
-    function stopLoops() {
-      operationId++;
-
-      if (animationId) {
-        cancelAnimationFrame(animationId);
-      }
-
-      clearInterval(rescueTimer);
-      animationId = null;
-      rescueTimer = null;
-    }
-
-    async function selectLocation(event) {
-      if (running) {
-        toast("Reset the active operation before changing the location.");
-        return;
-      }
-
-      $("status").textContent = "Locating";
-      $("stage").textContent = "Snapping the selected point to a drivable road…";
-
-      try {
-        const snapped = await snapToRoad([
-          event.lngLat.lng,
-          event.lngLat.lat
-        ]);
-
-        incident = {
-          lng: snapped[0],
-          lat: snapped[1]
-        };
-
-        setIncident("EMERGENCY");
-
-        $("locationBox").classList.add("selected");
-        $("locationBox").innerHTML =
-          `<strong>Road location selected</strong><br>` +
-          `${incident.lat.toFixed(5)}, ${incident.lng.toFixed(5)}`;
-
-        $("status").textContent = "Ready";
-        $("stage").textContent =
-          "Choose the emergency type and required services below.";
-        $("dispatch").disabled = false;
-
-        map.flyTo({
-          center: snapped,
-          zoom: 15,
-          pitch: 0,
-          bearing: 0,
-          duration: 600
-        });
-      } catch (error) {
-        $("status").textContent = "Standby";
-        $("stage").textContent = "Select a point closer to a drivable road.";
-        toast(error.message);
-      }
-    }
-
-    async function dispatch() {
-      if (!incident || running) return;
-
-      const selected = chosenVehicles();
-
-      if (!selected.length) {
-        toast("Select at least one available service.");
-        return;
-      }
-
-      stopLoops();
-      const currentOperation = operationId;
-
-      running = true;
-      dispatched = selected;
-
-      $("dispatch").disabled = true;
-      $("status").textContent = "Routing";
-      $("stage").textContent = "Calculating road-only routes…";
-      updateIncident("CALCULATING ROUTES", "active");
-
-      try {
-        const firstRoutes = await Promise.all(
-          selected.map(vehicle =>
-            getRoute(
-              [vehicle.lng, vehicle.lat],
-              [incident.lng, incident.lat]
-            )
-          )
-        );
-
-        if (currentOperation !== operationId) return;
-
-        /*
-          All vehicles must end at the same Directions-snapped destination.
-          This avoids slightly different final positions around the incident.
-        */
-        const destination = firstRoutes[0].end;
-
-        incident = {
-          lng: destination[0],
-          lat: destination[1]
-        };
-
-        updateIncident("CALCULATING ROUTES", "active");
-
-        const routes = await Promise.all(
-          selected.map(vehicle =>
-            getRoute(
-              [vehicle.lng, vehicle.lat],
-              destination
-            )
-          )
-        );
-
-        if (currentOperation !== operationId) return;
-
-        routes.forEach((route, index) => {
-          const vehicle = selected[index];
-
-          vehicle.route = route.coordinates;
-          vehicle.prepared = prepareRoute(route.coordinates);
-          vehicle.duration = route.duration;
-          vehicle.lng = route.start[0];
-          vehicle.lat = route.start[1];
-          vehicle.status = "Responding";
-          vehicle.progress = 0;
-          vehicle.bearing = routeBearing(
-            route.coordinates[0],
-            route.coordinates[1]
-          );
-        });
-      } catch (error) {
-        running = false;
-        dispatched = [];
-
-        selected.forEach(vehicle => {
-          vehicle.status = "Available";
-          vehicle.route = null;
-          vehicle.prepared = null;
-          vehicle.progress = 0;
-        });
-
-        $("dispatch").disabled = false;
-        $("status").textContent = "Routing failed";
-        $("stage").textContent =
-          "No vehicle moved because a valid road route was not returned.";
-
-        updateIncident("ROUTING ERROR");
-        updateVehicleSource();
-        updateRouteSource();
-        updateStatus();
-        toast(error.message);
-        return;
-      }
-
-      updateVehicleSource();
-      updateRouteSource();
-      updateStatus();
-      updateIncident("VEHICLES EN ROUTE", "active");
-
-      const bounds = new mapboxgl.LngLatBounds();
-
-      selected.forEach(vehicle => {
-        vehicle.route.forEach(point => bounds.extend(point));
-      });
-
-      map.stop();
-      map.fitBounds(bounds, {
-        padding: {
-          top: 55,
-          right: 55,
-          bottom: 55,
-          left: 55
-        },
-        pitch: 0,
-        bearing: 0,
-        maxZoom: 16,
-        duration: 700
-      });
-
-      const longestDuration = Math.max(
-        ...selected.map(vehicle => vehicle.duration)
-      );
-
-      $("status").textContent = "En route";
-      $("eta").textContent =
-        Math.max(1, Math.ceil(longestDuration / 60)) + " min";
-      $("stage").textContent =
-        "Vehicles are moving through every coordinate of their Mapbox road routes.";
-      $("bar").style.width = "20%";
-
-      const animationStart = performance.now();
-      const animationDuration = 14000;
-
-      function animate(now) {
-        if (currentOperation !== operationId) return;
-
-        const progress = clamp(
-          (now - animationStart) / animationDuration,
-          0,
-          1
-        );
-
-        selected.forEach(vehicle => {
-          const sample = sampleRoute(vehicle.prepared, progress);
-
-          vehicle.lng = sample.point[0];
-          vehicle.lat = sample.point[1];
-          vehicle.bearing = sample.bearing;
-          vehicle.progress = Math.round(progress * 100);
-        });
-
-        updateVehicleSource();
-        updateStatus();
-
-        $("bar").style.width = `${20 + progress * 25}%`;
-
-        if (progress < 1) {
-          animationId = requestAnimationFrame(animate);
-        } else {
-          arrive(selected, currentOperation);
-        }
-      }
-
-      window.setTimeout(() => {
-        if (currentOperation === operationId) {
-          animationId = requestAnimationFrame(animate);
-        }
-      }, 750);
-    }
-
-    function arrive(selected, currentOperation) {
-      selected.forEach(vehicle => {
-        const endpoint = vehicle.route[vehicle.route.length - 1];
-
-        vehicle.lng = endpoint[0];
-        vehicle.lat = endpoint[1];
-        vehicle.status = "On scene";
-        vehicle.progress = 100;
-      });
-
-      updateVehicleSource();
-      updateRouteSource(true);
-      updateStatus();
-      updateIncident("RESCUE ACTIVE", "complete");
-
-      $("status").textContent = "Rescue active";
-      $("eta").textContent = "Arrived";
-      $("bar").style.width = "45%";
-      $("stage").textContent =
-        "All dispatched vehicles reached the selected road location.";
-
-      let rescued = 0;
-      const total = Math.max(1, Number($("people").value) || 8);
-
-      rescueTimer = setInterval(() => {
-        if (currentOperation !== operationId) return;
-
-        rescued = Math.min(total, rescued + 1);
-
-        selected.forEach(vehicle => {
-          vehicle.status = "Rescuing";
-        });
-
-        $("rescued").textContent = rescued;
-        $("bar").style.width = `${45 + (rescued / total) * 55}%`;
-        $("stage").textContent =
-          `${rescued} of ${total} people moved to safety`;
-
-        if (rescued >= total) {
-          clearInterval(rescueTimer);
-          rescueTimer = null;
-          running = false;
-
-          updateIncident("RESCUE COMPLETE", "complete");
-          $("status").textContent = "Completed";
-          $("eta").textContent = "Complete";
-          $("stage").textContent = "Rescue completed successfully.";
-          $("dispatch").disabled = false;
-        }
-      }, 900);
-    }
-
-    function resetApplication() {
-      stopLoops();
-
-      running = false;
-      incident = null;
-      dispatched = [];
-
-      incidentMarker?.remove();
-      incidentMarker = null;
-
-      vehicles.forEach(vehicle => {
-        vehicle.lng = vehicle.home[0];
-        vehicle.lat = vehicle.home[1];
-        vehicle.status = "Available";
-        vehicle.route = null;
-        vehicle.prepared = null;
-        vehicle.progress = 0;
-        vehicle.bearing = 0;
-      });
-
-      updateVehicleSource();
-      updateRouteSource();
-      renderServices();
-      updateStatus();
-
-      $("locationBox").className = "location-box";
-      $("locationBox").innerHTML =
-        "No location selected.<br>Click a road on the map above.";
-
-      $("dispatch").disabled = true;
-      $("status").textContent = "Standby";
-      $("eta").textContent = "--";
-      $("rescued").textContent = "0";
-      $("bar").style.width = "0";
-      $("stage").textContent = "Select an emergency location on the map.";
-
-      map.flyTo({
-        center: CENTER,
-        zoom: 12.2,
-        pitch: 0,
-        bearing: 0,
-        duration: 600
-      });
-    }
-
-    map.on("load", () => {
-      mapReady = true;
-
-      const styleLayers = map.getStyle().layers || [];
-      const labelLayer = styleLayers.find(layer =>
-        layer.type === "symbol" && layer.layout?.["text-field"]
-      );
-
-      if (styleLayers.some(layer => layer["source-layer"] === "building")) {
-        map.addLayer({
-          id: "swarmrelief-3d-buildings",
-          source: "composite",
-          "source-layer": "building",
-          filter: ["==", "extrude", "true"],
-          type: "fill-extrusion",
-          minzoom: 14,
-          paint: {
-            "fill-extrusion-color": "#819087",
-            "fill-extrusion-height": [
-              "interpolate", ["linear"], ["zoom"],
-              14, 0,
-              15, ["coalesce", ["get", "height"], 12]
-            ],
-            "fill-extrusion-base": [
-              "interpolate", ["linear"], ["zoom"],
-              14, 0,
-              15, ["coalesce", ["get", "min_height"], 0]
-            ],
-            "fill-extrusion-opacity": .7
-          }
-        }, labelLayer?.id);
-      }
-
-      Object.keys(TYPES).forEach(type => {
-        map.addImage(
-          "vehicle-" + type,
-          createVehicleImage(type),
-          { pixelRatio: 2 }
-        );
-      });
-
-      map.addSource("routes", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] }
-      });
-
-      map.addLayer({
-        id: "route-casing",
-        type: "line",
-        source: "routes",
-        layout: {
-          "line-cap": "round",
-          "line-join": "round"
-        },
-        paint: {
-          "line-color": "#051009",
-          "line-width": 10,
-          "line-opacity": .86
-        }
-      });
-
-      map.addLayer({
-        id: "route-line",
-        type: "line",
-        source: "routes",
-        layout: {
-          "line-cap": "round",
-          "line-join": "round"
-        },
-        paint: {
-          "line-color": ["get", "colour"],
-          "line-width": 5,
-          "line-opacity": 1
-        }
-      });
-
-      map.addSource("vehicles", {
-        type: "geojson",
-        data: vehicleGeoJSON()
-      });
-
-      /*
-        Vehicles are rendered as map-layer symbols rather than floating HTML
-        markers. Their coordinates use the same map projection as the roads.
-      */
-      map.addLayer({
-        id: "vehicle-symbols",
-        type: "symbol",
-        source: "vehicles",
-        layout: {
-          "icon-image": [
-            "concat",
-            "vehicle-",
-            ["get", "type"]
-          ],
-          "icon-size": .56,
-          "icon-allow-overlap": true,
-          "icon-ignore-placement": true,
-          "icon-pitch-alignment": "map",
-          "icon-rotation-alignment": "map",
-          "icon-rotate": ["get", "bearing"]
-        }
-      });
-
-      renderServices();
-      updateStatus();
-
-      $("stage").textContent = "Select an emergency location on the map.";
-      toast(`${vehicles.length} Hyderabad emergency vehicles loaded.`);
-    });
-
-    map.on("click", selectLocation);
-
-    map.on("error", event => {
-      if (event?.error?.message) {
-        console.error("Mapbox error:", event.error.message);
-      }
-    });
-
-    $("etype").addEventListener("change", applyRecommended);
-    $("dispatch").addEventListener("click", dispatch);
-    $("reset").addEventListener("click", resetApplication);
-    $("clear").addEventListener("click", resetApplication);
-
-    $("changeLocation").addEventListener("click", () => {
-      if (running) {
-        toast("Reset the current operation before changing the location.");
-        return;
-      }
-
-      toast("Click the new emergency location on the map above.");
-      document.getElementById("map").scrollIntoView({
-        behavior: "smooth",
-        block: "start"
-      });
-    });
-
-    $("locate").addEventListener("click", () => {
-      if (!mapReady) return;
-
-      const bounds = new mapboxgl.LngLatBounds();
-
-      vehicles.forEach(vehicle => {
-        bounds.extend([vehicle.lng, vehicle.lat]);
-      });
-
-      map.fitBounds(bounds, {
-        padding: 55,
-        pitch: 0,
-        bearing: 0,
-        duration: 700
-      });
-    });
-  </script>
+  <div class="toast" id="toast" role="status" aria-live="assertive"></div>
 </body>
-
 </html>
