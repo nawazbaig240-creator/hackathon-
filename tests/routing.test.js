@@ -172,3 +172,39 @@ test("getRoute falls back from driving-traffic to driving and matchGpsTrace snap
   ]);
   assert.deepEqual(matched.matchedPoint, [78.455, 17.4201]);
 });
+
+test("estimateTravelTimes uses Mapbox Matrix API and falls back cleanly when offline", async () => {
+  const tracker = createErrorTracker();
+  const candidates = [
+    { id: "AMB-01", type: "Ambulance", lng: 78.45, lat: 17.42 },
+    { id: "AMB-02", type: "Ambulance", lng: 78.49, lat: 17.43 }
+  ];
+
+  const matrixRouter = createRouter({
+    tracker,
+    getToken: () => config.getMapboxToken(),
+    fetchImpl: async (url) => {
+      assert.match(url, /\/directions-matrix\/v1\/mapbox\/driving-traffic\//);
+      return mockResponse(true, 200, {
+        durations: [[180], [95]],
+        distances: [[2100], [1200]]
+      });
+    }
+  });
+
+  const res = await matrixRouter.estimateTravelTimes(candidates, [78.48, 17.41]);
+  assert.equal(res.source, "mapbox-matrix-traffic");
+  assert.equal(res.estimates.get("AMB-02").durationSeconds, 95);
+  assert.equal(res.estimates.get("AMB-01").distanceMeters, 2100);
+
+  const offlineRouter = createRouter({
+    tracker,
+    getToken: () => "invalid",
+    fetchImpl: async () => {
+      throw new Error("Offline");
+    }
+  });
+  const fallbackRes = await offlineRouter.estimateTravelTimes(candidates, [78.48, 17.41]);
+  assert.equal(fallbackRes.source, "estimated");
+  assert.ok(fallbackRes.estimates.get("AMB-01").durationSeconds >= 15);
+});

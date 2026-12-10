@@ -201,3 +201,53 @@ test("curved intersection movement, route slicing, recalculation, completion cle
   assert.equal(op.status, "Completed");
   assert.equal(amb.route, null, "Completed incident route should be cleared/archived");
 });
+
+test("intelligent dispatch ranks by road ETA, enforces eligibility, detects deviation, and records history", () => {
+  const geo = require("../src/geo");
+  const engine = swarm.createSwarmEngine();
+  const vehicles = engine.getVehicles();
+
+  // Mark closest ambulance unavailable (maintenance) and another with stale GPS
+  const amb1 = vehicles.find((v) => v.id === "AMB-01");
+  const amb2 = vehicles.find((v) => v.id === "AMB-02");
+  const amb3 = vehicles.find((v) => v.id === "AMB-03");
+  amb1.condition = "Maintenance";
+  amb2.trackingMode = "gps";
+  amb2.gpsFresh = false;
+
+  const analysis = swarm.analyzeIncident({
+    emergencyType: "Building collapse",
+    severity: "Critical",
+    peopleCount: 18,
+    selectedTypes: ["Ambulance"],
+    incidentPoint: [78.45, 17.42]
+  });
+  assert.equal(analysis.specialRequirements.needsExtrication, true);
+  assert.equal(analysis.specialRequirements.highCasualty, true);
+
+  // Give AMB-03 the fastest road ETA in the matrix
+  const estimates = new Map([
+    ["AMB-03", { durationSeconds: 45, distanceMeters: 1500, source: "mapbox-matrix-traffic" }]
+  ]);
+
+  const rec = swarm.recommendDispatch(vehicles, [78.45, 17.42], analysis, estimates, { autoSwarm: false });
+  assert.equal(rec.chosen.length, 1);
+  assert.equal(rec.chosen[0].id, amb3.id);
+  assert.equal(rec.estimateSource, "mapbox-matrix-traffic");
+  assert.ok(rec.selectedDetails[0].reason.includes("Lowest road ETA"));
+  assert.ok(rec.rejectedDetails.some((r) => r.vehicle.id === "AMB-01" && r.reasons[0].includes("Maintenance")));
+  assert.ok(rec.rejectedDetails.some((r) => r.vehicle.id === "AMB-02" && r.reasons[0].includes("Stale GPS")));
+
+  // Easing & deviation checks
+  assert.equal(geo.easeRouteProgress(0), 0);
+  assert.equal(geo.easeRouteProgress(1), 1);
+  const dev = swarm.checkRouteDeviation(
+    { lng: 78.48, lat: 17.45, route: [[78.45, 17.41], [78.46, 17.41]] },
+    65
+  );
+  assert.equal(dev.deviated, true);
+  assert.ok(dev.distanceMeters > 65);
+
+  engine.recordDispatchDecision({ incidentId: "INC-1", mode: "recommend", vehicleIds: [amb3.id] });
+  assert.equal(engine.getDispatchHistory().length, 1);
+});
