@@ -14,6 +14,13 @@
     return Math.max(min, Math.min(max, value));
   }
 
+  function easeRouteProgress(ratio) {
+    const t = clamp(ratio, 0, 1);
+    // Smooth acceleration and deceleration (cubic ease-in-out blended with linear)
+    const smooth = t * t * (3 - 2 * t);
+    return clamp(0.65 * smooth + 0.35 * t, 0, 1);
+  }
+
   function radians(degrees) {
     return (degrees * Math.PI) / 180;
   }
@@ -179,6 +186,40 @@
     return remaining;
   }
 
+  function distanceToRoute(point, coordinates) {
+    if (!isValidCoordinate(point) || !Array.isArray(coordinates) || coordinates.length === 0) {
+      return Infinity;
+    }
+    if (coordinates.length === 1) {
+      return isValidCoordinate(coordinates[0]) ? distance(point, coordinates[0]) : Infinity;
+    }
+    let minMeters = Infinity;
+    const cosLat = Math.cos(radians(point[1]));
+    const metersPerDegLat = 111320;
+    const metersPerDegLng = 111320 * Math.max(0.1, cosLat);
+
+    for (let i = 1; i < coordinates.length; i++) {
+      const a = coordinates[i - 1];
+      const b = coordinates[i];
+      if (!isValidCoordinate(a) || !isValidCoordinate(b)) continue;
+
+      const ax = (a[0] - point[0]) * metersPerDegLng;
+      const ay = (a[1] - point[1]) * metersPerDegLat;
+      const bx = (b[0] - point[0]) * metersPerDegLng;
+      const by = (b[1] - point[1]) * metersPerDegLat;
+
+      const dx = bx - ax;
+      const dy = by - ay;
+      const lenSq = dx * dx + dy * dy;
+      const proj = lenSq > 0 ? clamp(-(ax * dx + ay * dy) / lenSq, 0, 1) : 0;
+      const cx = ax + proj * dx;
+      const cy = ay + proj * dy;
+      const d = Math.hypot(cx, cy);
+      if (d < minMeters) minMeters = d;
+    }
+    return minMeters;
+  }
+
   function computeBounds(points) {
     if (!Array.isArray(points) || points.length === 0) {
       return null;
@@ -239,10 +280,12 @@
 
   return {
     clamp,
+    easeRouteProgress,
     radians,
     isValidCoordinate,
     isWithinBounds,
     distance,
+    distanceToRoute,
     routeBearing,
     prepareRoute,
     sampleRoute,

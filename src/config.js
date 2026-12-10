@@ -42,12 +42,59 @@
     { id: "nampally", name: "Nampally Station Road", lng: 78.4674, lat: 17.3862 }
   ]);
 
+  const HYDERABAD_HOSPITALS = Object.freeze([
+    { id: "HOSP-NIMS", name: "NIMS Punjagutta", lng: 78.4507, lat: 17.4240, type: "Tertiary Trauma & Cardiac" },
+    { id: "HOSP-GANDHI", name: "Gandhi Hospital", lng: 78.4983, lat: 17.4239, type: "Government Trauma Center" },
+    { id: "HOSP-APOLLO", name: "Apollo Hospitals Jubilee Hills", lng: 78.4128, lat: 17.4152, type: "Multi-Specialty Emergency" },
+    { id: "HOSP-OSMANIA", name: "Osmania General Hospital", lng: 78.4747, lat: 17.3715, type: "Government Emergency & Burns" },
+    { id: "HOSP-YASHODA", name: "Yashoda Hospital Secunderabad", lng: 78.5004, lat: 17.4407, type: "Critical Care & Trauma" },
+    { id: "HOSP-CARE", name: "CARE Hospitals Banjara Hills", lng: 78.4394, lat: 17.4120, type: "Cardiac & Trauma" },
+    { id: "HOSP-KIMS", name: "KIMS Secunderabad", lng: 78.4874, lat: 17.4375, type: "Multi-Specialty Emergency" },
+    { id: "HOSP-CONT", name: "Continental Hospitals Gachibowli", lng: 78.3390, lat: 17.4173, type: "Level-1 Trauma" },
+    { id: "HOSP-AIG", name: "AIG Hospitals Gachibowli", lng: 78.3675, lat: 17.4421, type: "Emergency & Critical Care" }
+  ]);
+
   const VEHICLE_TYPES = Object.freeze({
-    Ambulance: Object.freeze({ icon: "🚑", short: "AMB", colour: "#ffffff", capacity: 3, speedKmh: 52 }),
-    "Fire Engine": Object.freeze({ icon: "🚒", short: "FIRE", colour: "#ff4b60", capacity: 4, speedKmh: 45 }),
-    Police: Object.freeze({ icon: "🚓", short: "POL", colour: "#5ea8ff", capacity: 2, speedKmh: 58 }),
-    "Rescue Unit": Object.freeze({ icon: "🚐", short: "RES", colour: "#ffc458", capacity: 6, speedKmh: 46 }),
-    "Supply Truck": Object.freeze({ icon: "🚚", short: "SUP", colour: "#43ed96", capacity: 12, speedKmh: 40 })
+    Ambulance: Object.freeze({
+      icon: "🚑",
+      short: "AMB",
+      colour: "#22d3ee",
+      capacity: 3,
+      speedKmh: 52,
+      equipment: Object.freeze(["ALS Defibrillator", "Oxygen", "Trauma Kit"])
+    }),
+    "Fire Engine": Object.freeze({
+      icon: "🚒",
+      short: "FIRE",
+      colour: "#ff4b60",
+      capacity: 4,
+      speedKmh: 45,
+      equipment: Object.freeze(["High-Pressure Pump", "Aerial Ladder", "Thermal Camera"])
+    }),
+    Police: Object.freeze({
+      icon: "🚓",
+      short: "POL",
+      colour: "#5ea8ff",
+      capacity: 2,
+      speedKmh: 58,
+      equipment: Object.freeze(["Traffic Barricade", "Perimeter Comms", "First Aid"])
+    }),
+    "Rescue Unit": Object.freeze({
+      icon: "🚐",
+      short: "RES",
+      colour: "#ffc458",
+      capacity: 6,
+      speedKmh: 46,
+      equipment: Object.freeze(["Hydraulic Cutter", "Inflatable Boat", "Search Lights"])
+    }),
+    "Supply Truck": Object.freeze({
+      icon: "🚚",
+      short: "SUP",
+      colour: "#43ed96",
+      capacity: 12,
+      speedKmh: 40,
+      equipment: Object.freeze(["Medical Supplies", "Potable Water", "Portable Generator"])
+    })
   });
 
   const EMERGENCY_PROFILES = Object.freeze({
@@ -152,6 +199,7 @@
     HYDERABAD_BOUNDS,
     HYDERABAD_MAP_CONSTRAINTS,
     HYDERABAD_ZONES,
+    HYDERABAD_HOSPITALS,
     VEHICLE_TYPES,
     EMERGENCY_PROFILES,
     SEVERITY_MULTIPLIERS,

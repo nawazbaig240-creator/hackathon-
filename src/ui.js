@@ -353,6 +353,300 @@
       box.textContent = `Planned swarm (${modeLabel}): ${total} ${total === 1 ? "unit" : "units"} (${parts.join(", ")})`;
     }
 
+    function renderRecommendation(rec, analysis, handlers) {
+      const box = $("recommendationBox");
+      if (!box) return;
+      if (!rec || !rec.selectedDetails || rec.selectedDetails.length === 0) {
+        box.setAttribute("hidden", "");
+        box.replaceChildren();
+        return;
+      }
+
+      const sourceLabel =
+        rec.estimateSource === "mapbox-matrix-traffic"
+          ? "Mapbox live traffic Matrix"
+          : rec.estimateSource === "mapbox-matrix-driving"
+            ? "Mapbox driving Matrix"
+            : "Estimated speed/distance";
+
+      const heading = el("h3", {
+        textContent: `Dispatch Recommendation · ${analysis.emergencyType} (${analysis.severity})`
+      });
+      const sub = el("div", {
+        textContent: `ETA source: ${sourceLabel} · ${rec.selectedDetails.length} units selected`
+      });
+
+      const list = el(
+        "ul",
+        { className: "rec-list" },
+        rec.selectedDetails.map((d) =>
+          el("li", {
+            textContent: `${d.vehicle.id} (${d.vehicle.type}) — ${d.reason}. Capabilities: ${d.capabilities.join(", ")}.`
+          })
+        )
+      );
+
+      const children = [heading, sub, list];
+
+      if (rec.rejectedDetails && rec.rejectedDetails.length > 0) {
+        const previewRejected = rec.rejectedDetails.slice(0, 3);
+        const rejText = previewRejected
+          .map((r) => `${r.vehicle.id}: ${r.reasons.join("; ")}`)
+          .join(" | ");
+        const more = rec.rejectedDetails.length > 3 ? ` (+${rec.rejectedDetails.length - 3} more)` : "";
+        children.push(
+          el("div", {
+            className: "rec-rejected",
+            textContent: `Excluded candidates: ${rejText}${more}`
+          })
+        );
+      }
+
+      const approveBtn = el("button", {
+        type: "button",
+        className: "btn primary",
+        textContent: "Approve & Dispatch"
+      });
+      approveBtn.addEventListener("click", () => handlers?.onApprove?.());
+
+      const cancelBtn = el("button", {
+        type: "button",
+        className: "btn",
+        textContent: "Cancel"
+      });
+      cancelBtn.addEventListener("click", () => handlers?.onCancel?.());
+
+      children.push(el("div", { className: "rec-actions" }, [approveBtn, cancelBtn]));
+      box.replaceChildren(...children);
+      box.removeAttribute("hidden");
+    }
+
+    function updateCommandMetrics(metrics) {
+      const m = metrics || {};
+      const setTxt = (id, val) => {
+        const node = $(id);
+        if (node) node.textContent = String(val);
+      };
+      setTxt("metricActiveIncidents", m.activeIncidents ?? 0);
+      setTxt("metricCriticalIncidents", m.criticalIncidents ?? 0);
+      setTxt("metricAvailableVehicles", m.availableVehicles ?? 0);
+      setTxt("metricEnRouteVehicles", m.enRouteVehicles ?? 0);
+      setTxt("metricAvgResponse", m.avgResponseText || "--");
+      setTxt("metricWorkload", `${m.workloadPct ?? 0}%`);
+
+      const modeBadge = $("modeBadge");
+      if (modeBadge) {
+        const isLive = m.mode === "gps";
+        modeBadge.textContent = isLive ? "LIVE GPS MODE" : "SIMULATION MODE";
+        modeBadge.className = isLive ? "pill-mode live" : "pill-mode sim";
+      }
+    }
+
+    function renderIncidentQueue(operations, selectedId, filters, onSelect) {
+      const container = $("incidentQueueList");
+      const countBadge = $("queueCountBadge");
+      if (!container) return;
+
+      const f = filters || {};
+      const query = String(f.search || "").trim().toLowerCase();
+      const statusOrSev = f.filter || "all";
+      const category = f.category || "all";
+
+      const filtered = (operations || []).filter((op) => {
+        if (statusOrSev === "Critical" && op.severity !== "Critical") return false;
+        if (statusOrSev === "High" && op.severity !== "High") return false;
+        if (statusOrSev === "active" && op.status === "Completed") return false;
+        if (statusOrSev === "completed" && op.status !== "Completed") return false;
+        if (category !== "all" && op.emergencyType !== category) return false;
+        if (query) {
+          const hay = `${op.id} ${op.emergencyType} ${op.label || ""} ${op.severity} ${op.status}`.toLowerCase();
+          if (!hay.includes(query)) return false;
+        }
+        return true;
+      });
+
+      if (countBadge) countBadge.textContent = String(filtered.length);
+
+      if (filtered.length === 0) {
+        const emptyBox = el("div", { className: "empty-queue-state" }, [
+          el("strong", { textContent: operations && operations.length > 0 ? "No matching incidents" : "No active incidents" }),
+          el("p", { textContent: operations && operations.length > 0 ? "Adjust search or filter chips." : "Click a road on the Hyderabad map or select a Quick Zone below." })
+        ]);
+        container.replaceChildren(emptyBox);
+        return;
+      }
+
+      const cards = filtered
+        .slice()
+        .reverse()
+        .map((op) => {
+          const card = el("button", {
+            type: "button",
+            role: "listitem",
+            className: `incident-card sev-${op.severity || "Moderate"}${op.id === selectedId ? " selected" : ""}`
+          });
+          const top = el("div", { className: "inc-card-top" }, [
+            el("span", { className: "inc-id", textContent: op.id }),
+            el("span", { className: `sev-pill ${op.severity || "Moderate"}`, textContent: op.severity || "Moderate" })
+          ]);
+          const title = el("div", { className: "inc-title", textContent: op.emergencyType });
+          const timeStr = op.createdAt ? new Date(op.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "--";
+          const meta = el("div", { className: "inc-meta" }, [
+            el("span", { textContent: op.label || "Hyderabad" }),
+            el("span", { textContent: `${op.peopleTotal || 0} casualties` }),
+            el("span", { textContent: `${op.status} · ${timeStr}` })
+          ]);
+          card.appendChild(top);
+          card.appendChild(title);
+          card.appendChild(meta);
+          card.addEventListener("click", () => onSelect?.(op.id));
+          return card;
+        });
+
+      container.replaceChildren(...cards);
+    }
+
+    function renderInspector(op, opVehicles, aiData, trackingMode) {
+      const titleEl = $("inspectorTitle");
+      const idEl = $("inspectorIncidentId");
+      const emptyHint = $("inspectorEmptyHint");
+      const detailList = $("inspectorDetailList");
+      const missingCard = $("missingInfoCard");
+      const missingList = $("missingInfoList");
+      const routeList = $("routeDetailsList");
+      const timelineList = $("incidentTimelineList");
+      const gpsList = $("gpsTelemetryList");
+      const gpsNotice = $("gpsModeNotice");
+
+      if (gpsNotice) {
+        gpsNotice.textContent =
+          trackingMode === "gps"
+            ? "Operating in LIVE GPS MODE. Displaying authenticated GPS telemetry only."
+            : "Operating in SIMULATION MODE. Simulated telemetry is isolated from real GPS devices.";
+      }
+
+      if (!op) {
+        if (titleEl) titleEl.textContent = "Command Overview";
+        if (idEl) idEl.textContent = "No incident selected";
+        if (emptyHint) emptyHint.removeAttribute("hidden");
+        if (detailList) detailList.setAttribute("hidden", "");
+        if (missingCard) missingCard.setAttribute("hidden", "");
+        if (routeList) routeList.replaceChildren(el("p", { className: "muted-text", textContent: "Select an incident to inspect active road routes." }));
+        if (timelineList) timelineList.replaceChildren(el("li", { className: "muted-text", textContent: "No incident selected." }));
+        if (gpsList) gpsList.replaceChildren(el("p", { className: "muted-text", textContent: "Select an incident to inspect unit telemetry." }));
+        return;
+      }
+
+      if (titleEl) titleEl.textContent = op.emergencyType;
+      if (idEl) idEl.textContent = op.id;
+      if (emptyHint) emptyHint.setAttribute("hidden", "");
+
+      if (detailList) {
+        const rows = [
+          ["Incident ID", op.id],
+          ["Category", op.emergencyType],
+          ["Severity", op.severity],
+          ["Status", op.status],
+          ["Location", `${op.label || "Hyderabad"} (${op.point[1].toFixed(4)}, ${op.point[0].toFixed(4)})`],
+          ["Reported", op.createdAt ? new Date(op.createdAt).toLocaleString() : "--"],
+          ["Casualties", `${op.rescued || 0} / ${op.peopleTotal || 0} rescued`],
+          ["Assigned Units", String((opVehicles || []).length)]
+        ];
+        const nodes = [];
+        for (let i = 0; i < rows.length; i++) {
+          nodes.push(el("dt", { textContent: rows[i][0] }));
+          nodes.push(el("dd", { textContent: rows[i][1] }));
+        }
+        detailList.replaceChildren(...nodes);
+        detailList.removeAttribute("hidden");
+      }
+
+      if (missingCard && missingList) {
+        const missing = [];
+        if (!op.reporterPhone) missing.push("Caller / field contact number not verified");
+        if (!op.landmarkNotes) missing.push("Exact building/floor access note unconfirmed");
+        if ((opVehicles || []).length === 0) missing.push("No vehicles currently assigned");
+        if (missing.length > 0) {
+          missingList.replaceChildren(...missing.map((m) => el("li", { textContent: m })));
+          missingCard.removeAttribute("hidden");
+        } else {
+          missingCard.setAttribute("hidden", "");
+        }
+      }
+
+      if (routeList) {
+        if (!opVehicles || opVehicles.length === 0) {
+          routeList.replaceChildren(el("p", { className: "muted-text", textContent: "No active routes for this incident." }));
+        } else {
+          const rNodes = opVehicles.map((v) => {
+            const remKm = v.distanceMeters ? ((v.distanceMeters * (1 - (v.progress || 0) / 100)) / 1000).toFixed(2) : "0.00";
+            return el("div", { className: "error-item" }, [
+              el("strong", { textContent: `${v.id} (${v.type})` }),
+              el("div", { textContent: `Profile: ${v.profileUsed || "driving"} · Remaining: ${remKm} km · Progress: ${Math.round(v.progress || 0)}%` })
+            ]);
+          });
+          routeList.replaceChildren(...rNodes);
+        }
+      }
+
+      if (timelineList) {
+        const events = op.history || [];
+        if (events.length === 0) {
+          timelineList.replaceChildren(el("li", { className: "muted-text", textContent: "No timeline events recorded." }));
+        } else {
+          timelineList.replaceChildren(
+            ...events.map((ev) =>
+              el("li", {
+                textContent: `${new Date(ev.at).toLocaleTimeString()} — ${ev.event}${ev.details ? ` (${ev.details})` : ""}`
+              })
+            )
+          );
+        }
+      }
+
+      if (gpsList) {
+        if (!opVehicles || opVehicles.length === 0) {
+          gpsList.replaceChildren(el("p", { className: "muted-text", textContent: "No units assigned." }));
+        } else {
+          gpsList.replaceChildren(
+            ...opVehicles.map((v) =>
+              el("div", { className: "error-item" }, [
+                el("strong", { textContent: `${v.id} · ${v.trackingMode === "gps" ? "LIVE GPS" : "SIMULATED"}` }),
+                el("div", { textContent: `Pos: ${v.lat.toFixed(5)}, ${v.lng.toFixed(5)} · Bearing: ${Math.round(v.bearing || 0)}° · ${v.speedKmh || 0} km/h` })
+              ])
+            )
+          );
+        }
+      }
+
+      const aiBox = $("aiAnalysisContent");
+      if (aiBox && aiData) {
+        aiBox.replaceChildren(
+          el("p", { textContent: aiData.summary || "AI analysis ready." }),
+          el("p", { className: "muted-text", textContent: `Recommended services: ${(aiData.recommendedServices || []).join(", ")}` })
+        );
+      }
+    }
+
+    function renderNotifications(items) {
+      const list = $("notificationsList");
+      const badge = $("notifCountBadge");
+      if (badge) badge.textContent = String((items || []).length);
+      if (!list) return;
+      if (!items || items.length === 0) {
+        list.replaceChildren(el("li", { className: "error-item", textContent: "No command notifications yet." }));
+        return;
+      }
+      list.replaceChildren(
+        ...items.slice(0, 40).map((n) =>
+          el("li", { className: "error-item" }, [
+            el("strong", { textContent: `[${n.level || "INFO"}] ${n.title}` }),
+            el("div", { textContent: `${n.message} · ${new Date(n.at).toLocaleTimeString()}` })
+          ])
+        )
+      );
+    }
+
     return {
       $,
       showToast,
@@ -366,7 +660,12 @@
       updateUnitsIncremental,
       renderActiveOperations,
       renderErrorLog,
-      updateSwarmPreview
+      updateSwarmPreview,
+      renderRecommendation,
+      updateCommandMetrics,
+      renderIncidentQueue,
+      renderInspector,
+      renderNotifications
     };
   }
 

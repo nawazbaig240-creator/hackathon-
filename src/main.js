@@ -28,6 +28,7 @@
 
   let pendingIncident = null;
   let pendingMarker = null;
+  let pendingRecommendation = null;
   const opMarkers = new Map();
   let activeOpId = null;
   let rafId = null;
@@ -37,6 +38,34 @@
   let rescueIntervalId = null;
   let pendingSnapController = null;
   let currentLogFilter = "all";
+  let trackingMode = "sim";
+  const queueFilters = { search: "", filter: "all", category: "all" };
+  const notifications = [];
+  let pendingConfirmAction = null;
+
+  function pushNotification(level, title, message) {
+    notifications.unshift({
+      id: `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      level,
+      title,
+      message,
+      at: new Date().toISOString()
+    });
+    if (notifications.length > 60) notifications.length = 60;
+    ui.renderNotifications(notifications);
+  }
+
+  function openConfirmDialog(message, onConfirm) {
+    const dlg = $("confirmDialog");
+    const msgEl = $("confirmDialogMessage");
+    if (msgEl) msgEl.textContent = message;
+    pendingConfirmAction = onConfirm;
+    if (dlg && typeof dlg.showModal === "function") {
+      dlg.showModal();
+    } else if (typeof onConfirm === "function") {
+      onConfirm();
+    }
+  }
 
   function syncDiagnostics() {
     ui.renderErrorLog(tracker.list(), tracker.counts(), currentLogFilter);
@@ -98,6 +127,38 @@
     if (rescuedEl) rescuedEl.textContent = String(engine.totalRescued());
 
     const ops = engine.getOperations();
+    const vehicles = engine.getVehicles();
+    const activeOpsList = ops.filter((o) => o.status !== "Completed");
+    const criticalOpsList = activeOpsList.filter((o) => o.severity === "Critical");
+    const enRouteVehicles = vehicles.filter((v) => v.status === "Responding");
+    const avgEtaSecs =
+      activeOpsList.length > 0
+        ? Math.round(
+            activeOpsList.reduce((sum, o) => sum + (o.etaSeconds || o.maxRouteDuration || 0), 0) /
+              activeOpsList.length
+          )
+        : 0;
+    const workloadPct = Math.min(100, Math.round(((vehicles.length - engine.countAvailable()) / vehicles.length) * 100));
+
+    ui.updateCommandMetrics({
+      activeIncidents: activeOpsList.length,
+      criticalIncidents: criticalOpsList.length,
+      availableVehicles: engine.countAvailable(),
+      enRouteVehicles: enRouteVehicles.length,
+      avgResponseText: avgEtaSecs > 0 ? `${Math.max(1, Math.ceil(avgEtaSecs / 60))}m` : "--",
+      workloadPct,
+      mode: trackingMode
+    });
+
+    ui.renderIncidentQueue(ops, activeOpId, queueFilters, (opId) => {
+      activeOpId = opId;
+      const selected = engine.getOperation(opId);
+      if (selected && mapView.isReady()) {
+        mapView.flyTo(selected.point, 14.2, 550);
+      }
+      refreshActivePanel();
+    });
+
     ui.renderActiveOperations(
       ops,
       activeOpId,
@@ -114,6 +175,10 @@
       $("eta").textContent = "--";
       ui.setProgress(0);
       ui.updateUnitsIncremental([]);
+      ui.renderInspector(null, [], null, trackingMode);
+      if ($("actionRecommendBtn")) $("actionRecommendBtn").disabled = !pendingIncident;
+      if ($("actionViewRouteBtn")) $("actionViewRouteBtn").disabled = true;
+      if ($("actionCompleteBtn")) $("actionCompleteBtn").disabled = true;
       if (!pendingIncident) {
         $("stage").textContent = "Select an emergency location on the map or via Quick Zone.";
       }
@@ -121,9 +186,21 @@
     }
 
     activeOpId = activeOp.id;
-    const opVehicles = engine.getVehicles().filter((v) => v.incidentId === activeOp.id);
+    const opVehicles = vehicles.filter((v) => v.incidentId === activeOp.id);
     ui.updateUnitsIncremental(opVehicles);
     ui.setProgress(activeOp.progressPct);
+    ui.renderInspector(
+      activeOp,
+      opVehicles,
+      {
+        summary: `${activeOp.emergencyType} (${activeOp.severity}) with ${activeOp.peopleTotal} reported casualties.`,
+        recommendedServices: SR.EMERGENCY_PROFILES[activeOp.emergencyType] || ["Ambulance"]
+      },
+      trackingMode
+    );
+    if ($("actionRecommendBtn")) $("actionRecommendBtn").disabled = !pendingIncident;
+    if ($("actionViewRouteBtn")) $("actionViewRouteBtn").disabled = opVehicles.length === 0;
+    if ($("actionCompleteBtn")) $("actionCompleteBtn").disabled = false;
 
     $("status").textContent = activeOp.status;
     if (activeOp.status === "En route") {
@@ -299,6 +376,7 @@
       }
 
       updateVehicleSource();
+      mapView.pulseEmergencyLights(now);
       if (now - lastRouteSyncTime >= 150) {
         lastRouteSyncTime = now;
         updateRouteSource();
@@ -350,38 +428,7 @@
     }, 850);
   }
 
-  async function dispatchSwarm() {
-    if (!pendingIncident) {
-      ui.showToast("Select an emergency location first.", "error");
-      return;
-    }
-
-    const selectedTypes = ui.getCheckedServiceTypes();
-    if (selectedTypes.length === 0) {
-      ui.showToast("Select at least one available service.", "error");
-      return;
-    }
-
-    const peopleCount = SR.sanitizeCasualties($("people")?.value);
-    if ($("people")) $("people").value = String(peopleCount);
-
-    const severity = SR.sanitizeSeverity($("severity")?.value);
-    const emergencyType = SR.sanitizeEmergencyType($("etype")?.value);
-    const autoSwarm = Boolean($("autoSwarm")?.checked);
-    const allowFallback = Boolean($("allowFallback")?.checked);
-
-    const chosen = SR.selectSwarmVehicles(engine.getVehicles(), selectedTypes, pendingIncident, {
-      autoSwarm,
-      peopleCount,
-      severity
-    });
-
-    if (chosen.length === 0) {
-      tracker.warn("dispatch", "No available units matched the selected services.");
-      ui.showToast("No available units left. Return units from an operation or reset.", "error");
-      return;
-    }
-
+  async function executeDispatch(chosen, analysis, allowFallback, dispatchMode) {
     const dispatchBtn = $("dispatch");
     dispatchBtn.disabled = true;
     $("status").textContent = "Routing";
@@ -396,11 +443,21 @@
         incident: destination,
         vehicles: chosen,
         routes,
-        peopleCount,
-        severity,
-        emergencyType
+        peopleCount: analysis.peopleCount,
+        severity: analysis.severity,
+        emergencyType: analysis.emergencyType
       });
 
+      engine.recordDispatchDecision({
+        incidentId: op.id,
+        mode: dispatchMode,
+        vehicleIds: chosen.map((v) => v.id),
+        emergencyType: analysis.emergencyType,
+        severity: analysis.severity
+      });
+
+      pendingRecommendation = null;
+      ui.renderRecommendation(null);
       pendingMarker?.remove();
       pendingMarker = null;
       pendingIncident = null;
@@ -413,7 +470,7 @@
       syncRouteModeBadge(op.profileUsed || op.usedFallback);
       tracker.info(
         "dispatch",
-        `${op.id} dispatched ${chosen.length} units (${emergencyType}, ${severity}, ${peopleCount} people).`,
+        `${op.id} dispatched ${chosen.length} units (${analysis.emergencyType}, ${analysis.severity}, ${analysis.peopleCount} people).`,
         op.usedFallback
           ? "Fallback arterial route used"
           : `Mapbox ${op.profileUsed || "driving-traffic"} road route`
@@ -441,6 +498,86 @@
       ui.showToast(err.message, "error");
       refreshDispatchButton();
     }
+  }
+
+  async function dispatchSwarm() {
+    if (!pendingIncident) {
+      ui.showToast("Select an emergency location first.", "error");
+      return;
+    }
+
+    const selectedTypes = ui.getCheckedServiceTypes();
+    if (selectedTypes.length === 0) {
+      ui.showToast("Select at least one available service.", "error");
+      return;
+    }
+
+    const peopleCount = SR.sanitizeCasualties($("people")?.value);
+    if ($("people")) $("people").value = String(peopleCount);
+
+    const severity = SR.sanitizeSeverity($("severity")?.value);
+    const emergencyType = SR.sanitizeEmergencyType($("etype")?.value);
+    const autoSwarm = Boolean($("autoSwarm")?.checked);
+    const allowFallback = Boolean($("allowFallback")?.checked);
+    const dispatchMode = $("dispatchMode")?.value === "auto" ? "auto" : "recommend";
+
+    const analysis = SR.analyzeIncident({
+      emergencyType,
+      severity,
+      peopleCount,
+      selectedTypes,
+      incidentPoint: pendingIncident
+    });
+
+    const eligiblePool = engine
+      .getVehicles()
+      .filter((v) => SR.evaluateVehicleEligibility(v, selectedTypes).eligible);
+
+    if (eligiblePool.length === 0) {
+      tracker.warn("dispatch", "No available eligible units matched the selected services.");
+      ui.showToast("No eligible units left. Return units from an operation or reset.", "error");
+      return;
+    }
+
+    const dispatchBtn = $("dispatch");
+    dispatchBtn.disabled = true;
+    $("status").textContent = "Analyzing";
+    $("stage").textContent = "Evaluating road travel times & unit eligibility…";
+
+    const { estimates } = await router.estimateTravelTimes(eligiblePool, pendingIncident);
+    const rec = SR.recommendDispatch(engine.getVehicles(), pendingIncident, analysis, estimates, {
+      autoSwarm
+    });
+
+    if (rec.chosen.length === 0) {
+      refreshDispatchButton();
+      ui.showToast("No eligible units could be allocated.", "error");
+      return;
+    }
+
+    if (dispatchMode === "recommend") {
+      pendingRecommendation = { rec, analysis, allowFallback };
+      $("status").textContent = "Awaiting approval";
+      $("stage").textContent = `Review ${rec.chosen.length} recommended units and click Approve & Dispatch.`;
+      ui.renderRecommendation(rec, analysis, {
+        onApprove: () => {
+          if (!pendingRecommendation) return;
+          const { rec: r, analysis: a, allowFallback: fb } = pendingRecommendation;
+          executeDispatch(r.chosen, a, fb, "recommend");
+        },
+        onCancel: () => {
+          pendingRecommendation = null;
+          ui.renderRecommendation(null);
+          $("status").textContent = "Ready";
+          $("stage").textContent = "Recommendation cancelled. Adjust parameters or dispatch again.";
+          refreshDispatchButton();
+        }
+      });
+      refreshDispatchButton();
+      return;
+    }
+
+    await executeDispatch(rec.chosen, analysis, allowFallback, "auto");
   }
 
   async function recalculateActiveOperation() {
@@ -514,6 +651,8 @@
     pendingMarker?.remove();
     pendingMarker = null;
     pendingIncident = null;
+    pendingRecommendation = null;
+    ui.renderRecommendation(null);
 
     opMarkers.forEach((m) => m.remove());
     opMarkers.clear();
@@ -567,6 +706,8 @@
       pendingMarker?.remove();
       pendingMarker = null;
       pendingIncident = null;
+      pendingRecommendation = null;
+      ui.renderRecommendation(null);
       ui.setLocationSelected(null);
       refreshDispatchButton();
       refreshActivePanel();
@@ -688,12 +829,268 @@
     });
 
     root.addEventListener("offline", () => {
+      const conn = $("connStatusBadge");
+      if (conn) {
+        conn.textContent = "● SYSTEM OFFLINE";
+        conn.className = "pill-status offline";
+      }
       tracker.warn("network", "Browser went offline; fallback corridor routing will be used if enabled.");
       ui.showToast("Offline detected.", "error");
     });
 
     root.addEventListener("online", () => {
+      const conn = $("connStatusBadge");
+      if (conn) {
+        conn.textContent = "● SYSTEM ONLINE";
+        conn.className = "pill-status online";
+      }
       tracker.info("network", "Network connection restored.");
+    });
+
+    // Command Bar: Mode selector, Refresh, Notifications
+    $("opModeSelect")?.addEventListener("change", (e) => {
+      trackingMode = e.target.value === "gps" ? "gps" : "sim";
+      pushNotification(
+        trackingMode === "gps" ? "WARN" : "INFO",
+        "Operational Mode Changed",
+        trackingMode === "gps" ? "Switched to Live GPS Mode (simulated units isolated)." : "Switched to Simulation Mode."
+      );
+      refreshActivePanel();
+    });
+
+    $("refreshCommand")?.addEventListener("click", () => {
+      refreshActivePanel();
+      ui.showToast("Command center metrics synchronized.");
+    });
+
+    $("toggleNotifications")?.addEventListener("click", () => {
+      const panel = $("notificationsPanel");
+      if (!panel) return;
+      const willOpen = panel.hasAttribute("hidden");
+      if (willOpen) {
+        panel.removeAttribute("hidden");
+        $("toggleNotifications")?.setAttribute("aria-expanded", "true");
+      } else {
+        panel.setAttribute("hidden", "");
+        $("toggleNotifications")?.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    $("closeNotifications")?.addEventListener("click", () => {
+      $("notificationsPanel")?.setAttribute("hidden", "");
+      $("toggleNotifications")?.setAttribute("aria-expanded", "false");
+    });
+
+    // Left Panel: Queue search, filters, composer toggle
+    $("incidentSearch")?.addEventListener("input", (e) => {
+      queueFilters.search = e.target.value;
+      refreshActivePanel();
+    });
+
+    $("incidentCategoryFilter")?.addEventListener("change", (e) => {
+      queueFilters.category = e.target.value;
+      refreshActivePanel();
+    });
+
+    document.querySelectorAll("#queueFilterChips .filter-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#queueFilterChips .filter-chip").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        queueFilters.filter = btn.dataset.filter || "all";
+        refreshActivePanel();
+      });
+    });
+
+    $("toggleComposerBtn")?.addEventListener("click", () => {
+      const comp = $("incidentComposer");
+      if (!comp) return;
+      const isHidden = comp.hasAttribute("hidden");
+      if (isHidden) {
+        comp.removeAttribute("hidden");
+        $("toggleComposerBtn")?.setAttribute("aria-expanded", "true");
+      } else {
+        comp.setAttribute("hidden", "");
+        $("toggleComposerBtn")?.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    // Map Toolbar: 3D, North, Locate Incident, Fit Routes, Layers
+    $("toggle3D")?.addEventListener("click", () => {
+      const enabled = mapView.toggle3D();
+      const btn = $("toggle3D");
+      if (btn) btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+    });
+
+    $("resetNorthBtn")?.addEventListener("click", () => mapView.resetNorth());
+
+    $("locateIncidentBtn")?.addEventListener("click", () => {
+      const op = activeOpId ? engine.getOperation(activeOpId) : null;
+      const pt = op?.point || pendingIncident?.point;
+      if (!pt) {
+        ui.showToast("No incident selected to locate.", "error");
+        return;
+      }
+      mapView.flyTo(pt, 15, 550);
+    });
+
+    $("fitRoutesBtn")?.addEventListener("click", () => {
+      const pts = [];
+      engine.getVehicles().forEach((v) => {
+        if (v.status === "Responding") {
+          pts.push([v.lng, v.lat]);
+          if (v.destination) pts.push(v.destination);
+        }
+      });
+      if (pts.length < 2) {
+        ui.showToast("No active routes to fit.", "error");
+        return;
+      }
+      mapView.fitBounds(pts, 15);
+    });
+
+    $("toggleLayersBtn")?.addEventListener("click", () => {
+      const pop = $("layersPopover");
+      if (!pop) return;
+      const willOpen = pop.hasAttribute("hidden");
+      if (willOpen) {
+        pop.removeAttribute("hidden");
+        $("toggleLayersBtn")?.setAttribute("aria-expanded", "true");
+      } else {
+        pop.setAttribute("hidden", "");
+        $("toggleLayersBtn")?.setAttribute("aria-expanded", "false");
+      }
+    });
+
+    document.querySelectorAll("#layersPopover input[data-layer]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        mapView.setLayerVisibility(cb.dataset.layer, cb.checked);
+      });
+    });
+
+    // Right Panel: 6-tab navigation
+    document.querySelectorAll(".inspector-tabs .tab-btn").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.dataset.tab;
+        document.querySelectorAll(".inspector-tabs .tab-btn").forEach((t) => {
+          const active = t.dataset.tab === target;
+          t.classList.toggle("active", active);
+          t.setAttribute("aria-selected", active ? "true" : "false");
+        });
+        document.querySelectorAll(".inspector-body .tab-pane").forEach((pane) => {
+          const active = pane.dataset.pane === target;
+          pane.classList.toggle("active", active);
+          if (active) pane.removeAttribute("hidden");
+          else pane.setAttribute("hidden", "");
+        });
+      });
+    });
+
+    // Inspector Actions
+    $("actionRecommendBtn")?.addEventListener("click", () => {
+      dispatchSwarm();
+    });
+
+    $("actionViewRouteBtn")?.addEventListener("click", () => {
+      const op = activeOpId ? engine.getOperation(activeOpId) : null;
+      if (!op) return;
+      const pts = [op.point];
+      engine.getVehicles().forEach((v) => {
+        if (v.incidentId === op.id) pts.push([v.lng, v.lat]);
+      });
+      if (pts.length >= 2) mapView.fitBounds(pts, 15);
+    });
+
+    $("actionCompleteBtn")?.addEventListener("click", () => {
+      if (!activeOpId) return;
+      const opId = activeOpId;
+      openConfirmDialog(`Release all assigned vehicles and close ${opId}?`, () => {
+        releaseOperation(opId);
+        pushNotification("INFO", "Incident Closed", `${opId} completed and units returned to standby.`);
+      });
+    });
+
+    // Confirm Dialog
+    $("confirmCancelBtn")?.addEventListener("click", () => {
+      pendingConfirmAction = null;
+      $("confirmDialog")?.close?.();
+    });
+
+    $("confirmAcceptBtn")?.addEventListener("click", () => {
+      const fn = pendingConfirmAction;
+      pendingConfirmAction = null;
+      $("confirmDialog")?.close?.();
+      if (typeof fn === "function") fn();
+    });
+
+    // AI Analysis & Natural Language Query (backend Gemini + deterministic fallback)
+    async function callAiEndpoint(endpoint, payload) {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error(`AI endpoint HTTP ${res.status}`);
+      return res.json();
+    }
+
+    $("runAiAnalysisBtn")?.addEventListener("click", async () => {
+      const op = activeOpId ? engine.getOperation(activeOpId) : null;
+      const report = op
+        ? {
+            emergencyType: op.emergencyType,
+            severity: op.severity,
+            peopleCount: op.peopleTotal,
+            location: op.label || "Hyderabad"
+          }
+        : {
+            emergencyType: SR.sanitizeEmergencyType($("etype")?.value),
+            severity: SR.sanitizeSeverity($("severity")?.value),
+            peopleCount: SR.sanitizeCasualties($("people")?.value),
+            location: pendingIncident?.label || "Hyderabad"
+          };
+
+      const aiBox = $("aiAnalysisContent");
+      if (aiBox) aiBox.textContent = "Running Gemini AI incident analysis…";
+      try {
+        const data = await callAiEndpoint("/api/ai/analyze", report);
+        if (aiBox) {
+          aiBox.textContent = `${data.summary} [Source: ${data.provider || "deterministic"}]`;
+        }
+      } catch (_) {
+        const local = SR.analyzeIncident(report);
+        if (aiBox) {
+          aiBox.textContent = `Deterministic analysis: ${local.emergencyType} (${local.severity}) — Recommended: ${local.recommendedServices.join(", ")}. Equipment: ${local.requiredEquipment.join(", ")}.`;
+        }
+      }
+    });
+
+    $("aiQueryBtn")?.addEventListener("click", async () => {
+      const q = ($("aiQueryInput")?.value || "").trim();
+      const out = $("aiQueryResult");
+      if (!q || !out) return;
+      out.textContent = "Querying command intelligence…";
+      const ops = engine.getOperations();
+      try {
+        const data = await callAiEndpoint("/api/ai/query", {
+          query: q,
+          activeCount: ops.filter((o) => o.status !== "Completed").length,
+          criticalCount: ops.filter((o) => o.status !== "Completed" && o.severity === "Critical").length,
+          availableVehicles: engine.countAvailable()
+        });
+        out.textContent = data.answer || "No response.";
+      } catch (_) {
+        out.textContent = `Local summary: ${ops.filter((o) => o.status !== "Completed").length} active incidents, ${engine.countAvailable()} vehicles available.`;
+      }
+    });
+
+    // Mobile Bottom Navigation
+    document.querySelectorAll(".mobile-nav-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const view = btn.dataset.mobileView;
+        document.querySelectorAll(".mobile-nav-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        $("incidentQueuePanel")?.classList.toggle("mobile-open", view === "queue");
+        $("inspectorPanel")?.classList.toggle("mobile-open", view === "inspector");
+      });
     });
   }
 

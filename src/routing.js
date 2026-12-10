@@ -197,6 +197,88 @@
       };
     }
 
+    async function estimateTravelTimes(candidates, destination, reqOptions) {
+      const results = new Map();
+      if (!Array.isArray(candidates) || candidates.length === 0 || !geo.isValidCoordinate(destination)) {
+        return { estimates: results, source: "none" };
+      }
+
+      const token = getToken();
+      const requestOpts = reqOptions || {};
+
+      function fillEstimatedFallback(reason) {
+        for (let i = 0; i < candidates.length; i++) {
+          const v = candidates[i];
+          const dist = geo.distance([v.lng, v.lat], destination);
+          const speedMps = ((config.VEHICLE_TYPES[v.type]?.speedKmh || 45) * 1000) / 3600;
+          results.set(v.id, {
+            durationSeconds: Math.max(15, Math.round(dist / speedMps)),
+            distanceMeters: Math.round(dist),
+            source: "estimated",
+            reason: reason || "Offline/estimated road speed"
+          });
+        }
+        return { estimates: results, source: "estimated" };
+      }
+
+      if (!config.isValidMapboxPublicToken(token) || !fetchImpl) {
+        return fillEstimatedFallback("Missing token or fetch");
+      }
+
+      // Mapbox Matrix API supports up to 25 coordinates per request (sources + 1 destination).
+      const batch = candidates.slice(0, 24);
+      const coords = batch
+        .map((v) => `${v.lng},${v.lat}`)
+        .concat([`${destination[0]},${destination[1]}`])
+        .join(";");
+      const destIdx = batch.length;
+      const sourceIndices = batch.map((_, idx) => idx).join(";");
+      const profiles = ["driving-traffic", "driving"];
+
+      for (let p = 0; p < profiles.length; p++) {
+        const profile = profiles[p];
+        const url =
+          `https://api.mapbox.com/directions-matrix/v1/mapbox/${profile}/` +
+          coords +
+          `?sources=${sourceIndices}&destinations=${destIdx}&annotations=duration,distance&access_token=` +
+          encodeURIComponent(token);
+        try {
+          const response = await fetchWithTimeout(url, requestOpts.signal);
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !Array.isArray(data?.durations)) {
+            throw new Error(data?.message || `Matrix HTTP ${response.status || "error"}`);
+          }
+          const sourceLabel = profile === "driving-traffic" ? "mapbox-matrix-traffic" : "mapbox-matrix-driving";
+          for (let i = 0; i < batch.length; i++) {
+            const v = batch[i];
+            const dur = data.durations?.[i]?.[0];
+            const dist = data.distances?.[i]?.[0];
+            if (Number.isFinite(dur) && Number.isFinite(dist)) {
+              results.set(v.id, {
+                durationSeconds: Math.max(1, Math.round(dur)),
+                distanceMeters: Math.round(dist),
+                source: sourceLabel
+              });
+            } else {
+              const fallbackDist = geo.distance([v.lng, v.lat], destination);
+              const speedMps = ((config.VEHICLE_TYPES[v.type]?.speedKmh || 45) * 1000) / 3600;
+              results.set(v.id, {
+                durationSeconds: Math.max(15, Math.round(fallbackDist / speedMps)),
+                distanceMeters: Math.round(fallbackDist),
+                source: "estimated"
+              });
+            }
+          }
+          return { estimates: results, source: sourceLabel };
+        } catch (err) {
+          if (requestOpts.signal?.aborted) throw err;
+          tracker?.warn("matrix", `Matrix ${profile} failed: ${err.message}`);
+        }
+      }
+
+      return fillEstimatedFallback("Matrix API unavailable");
+    }
+
     async function snapToRoad(point, reqOptions) {
       if (!geo.isValidCoordinate(point)) {
         throw new Error("Invalid point selected.");
@@ -289,6 +371,7 @@
       snapToRoad,
       fetchSwarmRoutes,
       matchGpsTrace,
+      estimateTravelTimes,
       clearCache,
       cacheStats
     };

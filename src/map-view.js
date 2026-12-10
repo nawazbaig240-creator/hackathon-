@@ -228,6 +228,81 @@
     let vehicleCollection = { type: "FeatureCollection", features: [] };
     let activePopup = null;
     let selectedVehicleId = null;
+    let is3DEnabled = true;
+    const layerState = {
+      incidents: true,
+      ambulances: true,
+      police: true,
+      fire: true,
+      rescue: true,
+      supply: true,
+      hospitals: true,
+      routes: true,
+      coverage: false,
+      labels: true
+    };
+
+    function buildHospitalGeoJson() {
+      const hospitals = config.HYDERABAD_HOSPITALS || [];
+      return {
+        type: "FeatureCollection",
+        features: hospitals.map((h) => ({
+          type: "Feature",
+          properties: { id: h.id, name: h.name, type: h.type },
+          geometry: { type: "Point", coordinates: [h.lng, h.lat] }
+        }))
+      };
+    }
+
+    function buildCoverageGeoJson(vehicles) {
+      const seen = new Set();
+      const features = [];
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        const key = `${v.home[0].toFixed(3)},${v.home[1].toFixed(3)}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const ring = [];
+        const rLng = 0.025;
+        const rLat = 0.023;
+        for (let a = 0; a <= 24; a++) {
+          const theta = (a / 24) * Math.PI * 2;
+          ring.push([v.home[0] + Math.cos(theta) * rLng, v.home[1] + Math.sin(theta) * rLat]);
+        }
+        features.push({
+          type: "Feature",
+          properties: { base: v.base, type: v.type },
+          geometry: { type: "Polygon", coordinates: [ring] }
+        });
+      }
+      return { type: "FeatureCollection", features };
+    }
+
+    function applyVehicleLayerFilter() {
+      if (!mapReady || !map) return;
+      const allowedTypes = [];
+      if (layerState.ambulances) allowedTypes.push("Ambulance");
+      if (layerState.police) allowedTypes.push("Police");
+      if (layerState.fire) allowedTypes.push("Fire Engine");
+      if (layerState.rescue) allowedTypes.push("Rescue Unit");
+      if (layerState.supply) allowedTypes.push("Supply Truck");
+
+      const filterExpr =
+        allowedTypes.length === 0
+          ? ["==", ["get", "type"], "__none__"]
+          : ["in", ["get", "type"], ["literal", allowedTypes]];
+
+      if (map.getLayer("vehicle-symbols")) {
+        map.setFilter("vehicle-symbols", filterExpr);
+      }
+      if (map.getLayer("vehicle-emergency-lights")) {
+        map.setFilter("vehicle-emergency-lights", [
+          "all",
+          ["==", ["get", "responding"], true],
+          filterExpr
+        ]);
+      }
+    }
 
     function buildPopupNode(v) {
       const wrap = document.createElement("div");
@@ -269,7 +344,13 @@
     function init(initialVehicles) {
       vehicleFeatures = initialVehicles.map((v) => ({
         type: "Feature",
-        properties: { id: v.id, type: v.type, bearing: v.bearing },
+        properties: {
+          id: v.id,
+          type: v.type,
+          bearing: v.bearing,
+          responding: v.status === "Responding",
+          lightColour: v.type === "Police" ? "#3b82f6" : v.type === "Rescue Unit" ? "#f97316" : "#ef4444"
+        },
         geometry: { type: "Point", coordinates: [v.lng, v.lat] }
       }));
       vehicleCollection = { type: "FeatureCollection", features: vehicleFeatures };
@@ -284,15 +365,15 @@
         mapboxgl.accessToken = config.getMapboxToken();
         map = new mapboxgl.Map({
           container: opts.containerId || "map",
-          style: "mapbox://styles/mapbox/satellite-streets-v12",
+          style: "mapbox://styles/mapbox/dark-v11",
           center: config.CENTER,
-          zoom: 12.2,
+          zoom: 12.4,
           minZoom: config.HYDERABAD_MAP_CONSTRAINTS.minZoom,
           maxZoom: config.HYDERABAD_MAP_CONSTRAINTS.maxZoom,
           maxBounds: config.HYDERABAD_MAP_CONSTRAINTS.maxBounds,
           renderWorldCopies: config.HYDERABAD_MAP_CONSTRAINTS.renderWorldCopies,
-          pitch: 0,
-          bearing: 0,
+          pitch: 45,
+          bearing: -12,
           antialias: true
         });
 
@@ -314,33 +395,89 @@
                 "source-layer": "building",
                 filter: ["==", "extrude", "true"],
                 type: "fill-extrusion",
-                minzoom: 14,
+                minzoom: 13,
                 paint: {
-                  "fill-extrusion-color": "#819087",
+                  "fill-extrusion-color": "#1b2942",
                   "fill-extrusion-height": [
                     "interpolate",
                     ["linear"],
                     ["zoom"],
-                    14,
+                    13,
                     0,
-                    15,
-                    ["coalesce", ["get", "height"], 12]
+                    14.5,
+                    ["coalesce", ["get", "height"], 14]
                   ],
                   "fill-extrusion-base": [
                     "interpolate",
                     ["linear"],
                     ["zoom"],
-                    14,
+                    13,
                     0,
-                    15,
+                    14.5,
                     ["coalesce", ["get", "min_height"], 0]
                   ],
-                  "fill-extrusion-opacity": 0.7
+                  "fill-extrusion-opacity": 0.78
                 }
               },
               labelLayer?.id
             );
           }
+
+          map.addSource("coverage-zones", {
+            type: "geojson",
+            data: buildCoverageGeoJson(initialVehicles)
+          });
+
+          map.addLayer({
+            id: "coverage-zones-fill",
+            type: "fill",
+            source: "coverage-zones",
+            layout: { visibility: layerState.coverage ? "visible" : "none" },
+            paint: { "fill-color": "#22d3ee", "fill-opacity": 0.08 }
+          });
+
+          map.addLayer({
+            id: "coverage-zones-line",
+            type: "line",
+            source: "coverage-zones",
+            layout: { visibility: layerState.coverage ? "visible" : "none" },
+            paint: { "line-color": "#22d3ee", "line-width": 1, "line-opacity": 0.35, "line-dasharray": [2, 2] }
+          });
+
+          map.addSource("hospitals", {
+            type: "geojson",
+            data: buildHospitalGeoJson()
+          });
+
+          map.addLayer({
+            id: "hospital-markers",
+            type: "circle",
+            source: "hospitals",
+            paint: {
+              "circle-radius": 7,
+              "circle-color": "#f43f5e",
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#f8fafc"
+            }
+          });
+
+          map.addLayer({
+            id: "hospital-labels",
+            type: "symbol",
+            source: "hospitals",
+            minzoom: 12,
+            layout: {
+              "text-field": ["get", "name"],
+              "text-size": 11,
+              "text-offset": [0, 1.3],
+              "text-anchor": "top"
+            },
+            paint: {
+              "text-color": "#fda4af",
+              "text-halo-color": "#080d17",
+              "text-halo-width": 1.5
+            }
+          });
 
           await Promise.all(
             Object.keys(config.VEHICLE_TYPES).map(async (type) => {
@@ -395,6 +532,19 @@
           });
 
           map.addLayer({
+            id: "vehicle-emergency-lights",
+            type: "circle",
+            source: "vehicles",
+            filter: ["==", ["get", "responding"], true],
+            paint: {
+              "circle-radius": 18,
+              "circle-color": ["get", "lightColour"],
+              "circle-opacity": 0.45,
+              "circle-blur": 0.65
+            }
+          });
+
+          map.addLayer({
             id: "vehicle-symbols",
             type: "symbol",
             source: "vehicles",
@@ -446,11 +596,43 @@
             });
           });
 
+          map.on("click", "hospital-markers", (event) => {
+            const feature = event.features?.[0];
+            if (!feature) return;
+            const props = feature.properties || {};
+            const coords = feature.geometry?.coordinates;
+            if (!coords) return;
+            const box = document.createElement("div");
+            box.className = "vehicle-popup";
+            const title = document.createElement("strong");
+            title.textContent = props.name || "Hyderabad Hospital";
+            const info = document.createElement("div");
+            info.textContent = `Category: ${props.type || "Emergency Hospital"}`;
+            const note = document.createElement("div");
+            note.textContent = "Verified Hyderabad Emergency Facility";
+            box.appendChild(title);
+            box.appendChild(info);
+            box.appendChild(note);
+            if (activePopup) activePopup.remove();
+            activePopup = new mapboxgl.Popup({ closeButton: true, offset: 14 })
+              .setLngLat(coords)
+              .setDOMContent(box)
+              .addTo(map);
+          });
+
+          map.on("mouseenter", "hospital-markers", () => {
+            map.getCanvas().style.cursor = "pointer";
+          });
+
+          map.on("mouseleave", "hospital-markers", () => {
+            map.getCanvas().style.cursor = "";
+          });
+
           opts.onLoad?.();
         });
 
         map.on("click", (event) => {
-          const hit = map.queryRenderedFeatures(event.point, { layers: ["vehicle-symbols"] });
+          const hit = map.queryRenderedFeatures(event.point, { layers: ["vehicle-symbols", "hospital-markers"] });
           if (hit && hit.length > 0) return;
           opts.onMapClick?.([event.lngLat.lng, event.lngLat.lat]);
         });
@@ -474,6 +656,7 @@
         const v = vehicles[i];
         const f = vehicleFeatures[i];
         f.properties.bearing = v.bearing;
+        f.properties.responding = v.status === "Responding";
         f.geometry.coordinates[0] = v.lng;
         f.geometry.coordinates[1] = v.lat;
         if (selectedVehicleId === v.id && activePopup) {
@@ -481,6 +664,17 @@
         }
       }
       map.getSource("vehicles")?.setData(vehicleCollection);
+    }
+
+    let lastFlashToggle = 0;
+    let flashPhase = false;
+    function pulseEmergencyLights(now) {
+      if (!mapReady || !map || !map.getLayer("vehicle-emergency-lights")) return;
+      if (now - lastFlashToggle < 160) return;
+      lastFlashToggle = now;
+      flashPhase = !flashPhase;
+      map.setPaintProperty("vehicle-emergency-lights", "circle-opacity", flashPhase ? 0.55 : 0.15);
+      map.setPaintProperty("vehicle-emergency-lights", "circle-radius", flashPhase ? 20 : 14);
     }
 
     function updateRoutes(vehicles, getOperation) {
@@ -556,7 +750,13 @@
 
     function flyTo(center, zoom, duration) {
       if (!mapReady || !map) return;
-      map.flyTo({ center, zoom, pitch: 0, bearing: 0, duration: duration || 550 });
+      map.flyTo({
+        center,
+        zoom,
+        pitch: is3DEnabled ? 45 : 0,
+        bearing: is3DEnabled ? -12 : 0,
+        duration: duration || 550
+      });
     }
 
     function fitBounds(points, maxZoom) {
@@ -566,11 +766,56 @@
         map.stop();
         map.fitBounds(boundsCoords, {
           padding: 60,
-          pitch: 0,
+          pitch: is3DEnabled ? 35 : 0,
           bearing: 0,
           maxZoom: maxZoom || 15.5,
           duration: 650
         });
+      }
+    }
+
+    function toggle3D() {
+      is3DEnabled = !is3DEnabled;
+      if (mapReady && map) {
+        map.easeTo({ pitch: is3DEnabled ? 45 : 0, bearing: is3DEnabled ? -12 : 0, duration: 450 });
+      }
+      return is3DEnabled;
+    }
+
+    function resetNorth() {
+      if (mapReady && map) {
+        map.easeTo({ bearing: 0, duration: 350 });
+      }
+    }
+
+    function setLayerVisibility(layerKey, visible) {
+      if (!Object.hasOwn(layerState, layerKey)) return;
+      layerState[layerKey] = Boolean(visible);
+      if (!mapReady || !map) return;
+      const vis = layerState[layerKey] ? "visible" : "none";
+
+      if (layerKey === "routes") {
+        ["route-casing", "route-line", "route-endpoints-layer"].forEach((id) => {
+          if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+        });
+      } else if (layerKey === "hospitals") {
+        ["hospital-markers", "hospital-labels"].forEach((id) => {
+          if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+        });
+      } else if (layerKey === "coverage") {
+        ["coverage-zones-fill", "coverage-zones-line"].forEach((id) => {
+          if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", vis);
+        });
+      } else if (layerKey === "labels") {
+        const layers = map.getStyle()?.layers || [];
+        for (let i = 0; i < layers.length; i++) {
+          const l = layers[i];
+          if (l.type === "symbol" && l.id !== "vehicle-symbols" && l.id !== "hospital-labels") {
+            map.setLayoutProperty(l.id, "visibility", vis);
+          }
+        }
+      } else {
+        applyVehicleLayerFilter();
       }
     }
 
@@ -584,10 +829,14 @@
       init,
       updateVehicles,
       updateRoutes,
+      pulseEmergencyLights,
       createIncidentMarker,
       setMarkerAppearance,
       flyTo,
       fitBounds,
+      toggle3D,
+      resetNorth,
+      setLayerVisibility,
       getCenter,
       isReady: () => mapReady
     };

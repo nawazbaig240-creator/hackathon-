@@ -6,11 +6,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' https://api.mapbox.com; style-src 'self' 'unsafe-inline' https://api.mapbox.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.mapbox.com; connect-src 'self' https://api.mapbox.com https://*.tiles.mapbox.com https://events.mapbox.com; worker-src 'self' blob:; child-src 'self' blob:; object-src 'none'; base-uri 'self'">
-  <title>SwarmRelief Hyderabad Dispatch</title>
+  <title>SwarmRelief · Hyderabad AI Emergency Command Center</title>
 
   <link rel="stylesheet" href="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.css">
   <link rel="stylesheet"
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Space+Grotesk:wght@700&display=swap">
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@700&display=swap">
   <link rel="stylesheet" href="styles/main.css">
 
   <script defer src="https://api.mapbox.com/mapbox-gl-js/v3.8.0/mapbox-gl.js"></script>
@@ -25,83 +25,149 @@
 </head>
 
 <body>
-  <a class="skip-link" href="#controls">Skip to dispatch controls</a>
+  <a class="skip-link" href="#incidentQueuePanel">Skip to incident queue</a>
 
-  <header>
-    <div class="brand-wrap">
+  <!-- A. TOP COMMAND BAR -->
+  <header class="command-bar" role="banner">
+    <div class="cmd-brand">
       <span class="brand-mark" aria-hidden="true">✦</span>
-      <h1 class="brand">Swarm<span>Relief</span></h1>
+      <div class="brand-titles">
+        <h1 class="brand">Swarm<span>Relief</span></h1>
+        <span class="brand-sub">Hyderabad AI Emergency Command</span>
+      </div>
+      <span class="pill-status online" id="connStatusBadge" aria-live="polite">● SYSTEM ONLINE</span>
+      <span class="pill-mode sim" id="modeBadge" aria-live="polite">SIMULATION MODE</span>
     </div>
-    <span class="badge">Hyderabad City Locked</span>
-    <span class="badge live" id="routeModeBadge">● Road-only dispatch</span>
 
-    <div class="header-actions">
-      <button class="btn" id="locate" type="button">Locate fleet</button>
-      <button class="btn" id="toggleDiagnostics" type="button" aria-expanded="false" aria-controls="diagnosticsPanel">
-        Diagnostics <span class="count-badge" id="errorCountBadge">0</span>
-      </button>
-      <button class="btn" id="openSettings" type="button">API Token</button>
-      <button class="btn danger" id="reset" type="button">Reset all</button>
-    </div>
-  </header>
-
-  <main class="app">
-    <div class="map-wrap">
-      <div id="map" role="region" aria-label="Hyderabad emergency dispatch map"></div>
-      <div class="map-hint-pill" aria-hidden="true">Click any road in Hyderabad or pick a Quick Zone below</div>
-      <div class="map-legend" aria-label="Route legend">
-        <span class="legend-item"><span class="swatch route" aria-hidden="true"></span>Active road route</span>
-        <span class="legend-item"><span class="swatch fallback" aria-hidden="true"></span>Fallback corridor</span>
-        <span class="legend-item"><span class="swatch done" aria-hidden="true"></span>Arrived / rescued</span>
+    <div class="cmd-metrics" aria-label="Live command center metrics">
+      <div class="cmd-metric">
+        <span class="metric-label">Active</span>
+        <strong class="metric-value cyan" id="metricActiveIncidents">0</strong>
+      </div>
+      <div class="cmd-metric">
+        <span class="metric-label">Critical</span>
+        <strong class="metric-value critical" id="metricCriticalIncidents">0</strong>
+      </div>
+      <div class="cmd-metric">
+        <span class="metric-label">Available</span>
+        <strong class="metric-value success" id="metricAvailableVehicles">30</strong>
+      </div>
+      <div class="cmd-metric">
+        <span class="metric-label">En Route</span>
+        <strong class="metric-value info" id="metricEnRouteVehicles">0</strong>
+      </div>
+      <div class="cmd-metric">
+        <span class="metric-label">Avg Resp</span>
+        <strong class="metric-value" id="metricAvgResponse">--</strong>
+      </div>
+      <div class="cmd-metric">
+        <span class="metric-label">Workload</span>
+        <strong class="metric-value" id="metricWorkload">0%</strong>
       </div>
     </div>
 
-    <section class="controls" id="controls" aria-label="Dispatch controls">
-      <section class="panel location-panel" aria-labelledby="locationHeading">
-        <div class="panel-title">
-          <h2 id="locationHeading">Select emergency location</h2>
-          <span class="step" aria-hidden="true">1</span>
-        </div>
+    <div class="cmd-actions">
+      <label class="sr-only" for="opModeSelect">Operational mode</label>
+      <select class="cmd-select" id="opModeSelect" aria-label="Operational mode">
+        <option value="sim" selected>Simulation Mode</option>
+        <option value="gps">Live GPS Mode</option>
+      </select>
 
-        <p class="hint">
-          Click a road on the map, tap a popular Hyderabad zone, or enter coordinates.
-        </p>
+      <div class="operator-chip" id="operatorChip" title="Authenticated command role">
+        <span class="op-dot" aria-hidden="true"></span>
+        <span id="operatorRoleLabel">Dispatcher</span>
+      </div>
+
+      <button class="btn icon-btn" id="refreshCommand" type="button" title="Refresh command center" aria-label="Refresh command center">↻</button>
+      <button class="btn" id="toggleNotifications" type="button" aria-expanded="false" aria-controls="notificationsPanel">
+        Alerts <span class="count-badge" id="notifCountBadge">0</span>
+      </button>
+      <button class="btn" id="toggleDiagnostics" type="button" aria-expanded="false" aria-controls="diagnosticsPanel">
+        Logs <span class="count-badge" id="errorCountBadge">0</span>
+      </button>
+      <button class="btn" id="openSettings" type="button">Settings</button>
+      <button class="btn danger" id="reset" type="button">Reset</button>
+    </div>
+  </header>
+
+  <!-- MAIN 3-COLUMN COMMAND WORKSPACE -->
+  <main class="command-grid" id="mainWorkspace">
+    <!-- B. LEFT PANEL: INCIDENT QUEUE & NEW INCIDENT COMPOSER -->
+    <aside class="panel-shell left-panel" id="incidentQueuePanel" aria-label="Incident queue and emergency intake">
+      <div class="panel-header">
+        <div class="panel-heading-group">
+          <h2>Incident Queue</h2>
+          <span class="badge-count" id="queueCountBadge">0</span>
+        </div>
+        <button class="btn primary compact" id="toggleComposerBtn" type="button" aria-expanded="true" aria-controls="incidentComposer">
+          + New Incident
+        </button>
+      </div>
+
+      <div class="queue-controls">
+        <label class="sr-only" for="incidentSearch">Search incidents</label>
+        <input class="search-input" id="incidentSearch" type="search" placeholder="Search ID, location, type…">
+        <div class="filter-chips" id="queueFilterChips" role="group" aria-label="Filter incidents">
+          <button class="filter-chip active" type="button" data-filter="all">All</button>
+          <button class="filter-chip" type="button" data-filter="Critical">Critical</button>
+          <button class="filter-chip" type="button" data-filter="High">High</button>
+          <button class="filter-chip" type="button" data-filter="active">Active</button>
+          <button class="filter-chip" type="button" data-filter="completed">Done</button>
+        </div>
+        <label class="sr-only" for="incidentCategoryFilter">Filter by category</label>
+        <select id="incidentCategoryFilter" aria-label="Filter by emergency category">
+          <option value="all">All emergency categories</option>
+          <option value="Road accident">Road accident</option>
+          <option value="Building fire">Building fire</option>
+          <option value="Medical emergency">Medical emergency</option>
+          <option value="Urban flood">Urban flood</option>
+          <option value="Building collapse">Building collapse</option>
+          <option value="Security incident">Security incident</option>
+        </select>
+      </div>
+
+      <div class="incident-queue-list" id="incidentQueueList" role="list" aria-label="Active and historical incidents">
+        <div class="empty-queue-state" id="emptyQueueState">
+          <strong>No active incidents</strong>
+          <p>Click a road on the Hyderabad map or select a Quick Zone below to log an emergency.</p>
+        </div>
+      </div>
+
+      <!-- NEW INCIDENT / EMERGENCY INTAKE COMPOSER -->
+      <section class="composer-section" id="incidentComposer" aria-labelledby="locationHeading">
+        <div class="composer-head">
+          <h3 id="locationHeading">Emergency Intake &amp; Dispatch</h3>
+          <span class="badge live" id="routeModeBadge">Road-only</span>
+        </div>
 
         <div class="quick-chips" id="quickZoneChips" aria-label="One-click Hyderabad landmarks"></div>
 
-        <label class="field" for="zoneSelect">All Hyderabad zones</label>
+        <label class="field" for="zoneSelect">Hyderabad zone</label>
         <div class="inline-action">
           <select id="zoneSelect"></select>
-          <button class="btn" id="applyZone" type="button">Set zone</button>
+          <button class="btn" id="applyZone" type="button">Set</button>
         </div>
 
         <div class="coords-row">
           <div>
-            <label class="field" for="latInput">Latitude</label>
+            <label class="field" for="latInput">Lat</label>
             <input id="latInput" type="number" step="0.00001" min="17.22" max="17.58" placeholder="17.38500">
           </div>
           <div>
-            <label class="field" for="lngInput">Longitude</label>
+            <label class="field" for="lngInput">Lng</label>
             <input id="lngInput" type="number" step="0.00001" min="78.22" max="78.66" placeholder="78.48670">
           </div>
-          <button class="btn" id="applyCoords" type="button">Set</button>
+          <button class="btn" id="applyCoords" type="button">Pin</button>
         </div>
 
         <div class="location-box" id="locationBox" aria-live="polite">
           <span>No location selected.</span><br>
-          <span>Click a road on the map or pick a Quick Zone above.</span>
+          <span>Click a road on the map or pick a Quick Zone.</span>
         </div>
 
         <div class="location-actions">
-          <button class="btn" id="useMapCenter" type="button">Pin map center</button>
+          <button class="btn" id="useMapCenter" type="button">Pin center</button>
           <button class="btn" id="changeLocation" type="button">Focus map</button>
-        </div>
-      </section>
-
-      <section class="panel emergency-panel" aria-labelledby="emergencyHeading">
-        <div class="panel-title">
-          <h2 id="emergencyHeading">Emergency and swarm config</h2>
-          <span class="step" aria-hidden="true">2</span>
         </div>
 
         <div class="field-grid">
@@ -117,7 +183,7 @@
             </select>
           </div>
           <div>
-            <label class="field" for="severity">Severity level</label>
+            <label class="field" for="severity">Severity</label>
             <select id="severity">
               <option value="Low">Low</option>
               <option value="Moderate" selected>Moderate</option>
@@ -129,11 +195,11 @@
 
         <div class="field-grid">
           <div>
-            <label class="field" for="people">People needing help (1–500)</label>
+            <label class="field" for="people">Casualties (1–500)</label>
             <input id="people" type="number" min="1" max="500" step="1" value="8">
           </div>
           <div>
-            <label class="field" for="simSpeed">Simulation speed</label>
+            <label class="field" for="simSpeed">Sim speed</label>
             <select id="simSpeed">
               <option value="10">10x speed</option>
               <option value="25" selected>25x speed</option>
@@ -144,12 +210,12 @@
 
         <label class="toggle-row" for="autoSwarm">
           <input id="autoSwarm" type="checkbox" checked>
-          <span>Auto-scale swarm units by severity &amp; casualties</span>
+          <span>Auto-scale swarm by severity &amp; casualties</span>
         </label>
 
         <label class="toggle-row" for="allowFallback">
           <input id="allowFallback" type="checkbox" checked>
-          <span>Use local arterial fallback if Mapbox is offline</span>
+          <span>Use arterial fallback if Mapbox is offline</span>
         </label>
 
         <fieldset class="field-group">
@@ -159,77 +225,231 @@
 
         <div class="swarm-preview" id="swarmPreview" aria-live="polite"></div>
 
+        <label class="field" for="dispatchMode">Dispatch policy</label>
+        <select id="dispatchMode">
+          <option value="recommend" selected>AI-assisted (human approval)</option>
+          <option value="auto">Policy-controlled auto dispatch</option>
+        </select>
+
+        <div class="recommendation-box" id="recommendationBox" hidden aria-live="polite"></div>
+
         <div class="dispatch-row">
           <button class="btn primary" id="dispatch" type="button" disabled>
             Select a location to dispatch
           </button>
-          <button class="btn" id="relocateIncident" type="button" hidden>Reroute active</button>
+          <button class="btn" id="relocateIncident" type="button" hidden>Reroute</button>
           <button class="btn" id="clear" type="button">Clear</button>
         </div>
       </section>
+    </aside>
 
-      <section class="panel status-panel" aria-labelledby="statusHeading">
-        <div class="panel-title">
-          <h2 id="statusHeading">Swarm operation status</h2>
+    <!-- C. CENTER PANEL: LARGE 3D MAPBOX OPERATIONS MAP -->
+    <section class="map-stage" aria-label="Hyderabad 3D tactical operations map">
+      <div id="map" role="region" aria-label="Hyderabad emergency dispatch map"></div>
+
+      <div class="map-hint-pill" aria-hidden="true">Click any road in Hyderabad to pin an emergency · Drag + right-click to tilt/rotate 3D view</div>
+
+      <div class="map-toolbar" role="toolbar" aria-label="Map controls">
+        <button class="map-tool-btn" id="toggle3D" type="button" title="Toggle 2D / 3D pitch" aria-pressed="true">3D</button>
+        <button class="map-tool-btn" id="resetNorthBtn" type="button" title="Reset north bearing">N↑</button>
+        <button class="map-tool-btn" id="locateIncidentBtn" type="button" title="Locate selected incident">⌖</button>
+        <button class="map-tool-btn" id="locate" type="button" title="Locate fleet">Fleet</button>
+        <button class="map-tool-btn" id="fitRoutesBtn" type="button" title="Fit active routes">Routes</button>
+        <button class="map-tool-btn" id="toggleLayersBtn" type="button" aria-expanded="false" aria-controls="layersPopover" title="Toggle map layers">Layers</button>
+      </div>
+
+      <div class="layers-popover" id="layersPopover" hidden role="region" aria-label="Map layer visibility">
+        <div class="layers-title">Map Layers</div>
+        <label class="layer-toggle"><input type="checkbox" data-layer="incidents" checked> Incidents</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="ambulances" checked> Ambulances</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="police" checked> Police</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="fire" checked> Fire Engines</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="rescue" checked> Rescue Units</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="supply" checked> Supply Trucks</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="hospitals" checked> Hospitals</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="routes" checked> Active Routes</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="coverage"> Coverage Zones</label>
+        <label class="layer-toggle"><input type="checkbox" data-layer="labels" checked> Road &amp; Area Labels</label>
+      </div>
+
+      <div class="map-legend" aria-label="Map and route legend">
+        <span class="legend-item"><span class="swatch route" aria-hidden="true"></span>Road route</span>
+        <span class="legend-item"><span class="swatch fallback" aria-hidden="true"></span>Fallback</span>
+        <span class="legend-item"><span class="swatch done" aria-hidden="true"></span>Arrived</span>
+        <span class="legend-item"><span class="swatch hospital" aria-hidden="true"></span>Hospital</span>
+      </div>
+    </section>
+
+    <!-- D. RIGHT PANEL: INCIDENT INSPECTOR -->
+    <aside class="panel-shell right-panel" id="inspectorPanel" aria-label="Incident inspector and operations">
+      <div class="panel-header">
+        <div class="panel-heading-group">
+          <h2 id="inspectorTitle">Command Overview</h2>
           <span class="badge live" id="status" aria-live="polite">Standby</span>
         </div>
+        <span class="inspector-id" id="inspectorIncidentId">No incident selected</span>
+      </div>
 
-        <div class="status-grid">
-          <div class="metric">
-            <b id="available">30</b>
-            <span>Available</span>
+      <div class="inspector-tabs" role="tablist" aria-label="Incident inspector sections">
+        <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="overview">Overview</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="ai">AI</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="vehicles">Units</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="routes">Routes</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="timeline">Timeline</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="gps">Live GPS</button>
+      </div>
+
+      <div class="inspector-body">
+        <!-- TAB 1: OVERVIEW -->
+        <div class="tab-pane active" data-pane="overview" role="tabpanel">
+          <div class="status-grid">
+            <div class="metric">
+              <b id="available">30</b>
+              <span>Available</span>
+            </div>
+            <div class="metric">
+              <b id="eta">--</b>
+              <span>Max ETA</span>
+            </div>
+            <div class="metric">
+              <b id="rescued">0</b>
+              <span>Rescued</span>
+            </div>
           </div>
-          <div class="metric">
-            <b id="eta">--</b>
-            <span>Max ETA</span>
+
+          <div class="track" id="progressTrack" role="progressbar" aria-label="Operation progress" aria-valuemin="0"
+            aria-valuemax="100" aria-valuenow="0">
+            <div class="bar" id="bar"></div>
           </div>
-          <div class="metric">
-            <b id="rescued">0</b>
-            <span>Rescued</span>
+
+          <p class="stage" id="stage" aria-live="polite">
+            Select an emergency location on the map or via Quick Zone.
+          </p>
+
+          <div class="inspector-card" id="inspectorDetailsCard">
+            <h3>Incident Information</h3>
+            <p class="muted-text" id="inspectorEmptyHint">
+              Select an incident from the queue or click an incident marker on the map to inspect details, AI reasoning, and dispatch actions.
+            </p>
+            <dl class="detail-grid" id="inspectorDetailList" hidden></dl>
+          </div>
+
+          <div class="inspector-card" id="missingInfoCard" hidden>
+            <h3>Missing / Unverified Information</h3>
+            <ul class="checklist" id="missingInfoList"></ul>
+          </div>
+
+          <div class="inspector-actions-grid" id="inspectorDispatchActions">
+            <button class="btn primary" id="actionRecommendBtn" type="button" disabled>Recommend Units</button>
+            <button class="btn" id="actionViewRouteBtn" type="button" disabled>View Route</button>
+            <button class="btn" id="actionCompleteBtn" type="button" disabled>Complete &amp; Return</button>
           </div>
         </div>
 
-        <div class="track" id="progressTrack" role="progressbar" aria-label="Operation progress" aria-valuemin="0"
-          aria-valuemax="100" aria-valuenow="0">
-          <div class="bar" id="bar"></div>
+        <!-- TAB 2: AI ANALYSIS -->
+        <div class="tab-pane" data-pane="ai" role="tabpanel" hidden>
+          <div class="inspector-card">
+            <h3>Gemini AI Incident Analysis</h3>
+            <div id="aiAnalysisContent" class="ai-content">
+              <p class="muted-text">Run AI analysis or select an active incident to view Gemini classification, severity rationale, and deterministic vehicle eligibility.</p>
+            </div>
+            <button class="btn primary full-width" id="runAiAnalysisBtn" type="button">Analyze Current Report with Gemini</button>
+          </div>
+
+          <div class="inspector-card">
+            <h3>Natural Language Command Query</h3>
+            <label class="sr-only" for="aiQueryInput">Ask AI about active operations</label>
+            <div class="inline-action">
+              <input id="aiQueryInput" type="text" placeholder="e.g. Which critical incidents need ambulances?">
+              <button class="btn" id="aiQueryBtn" type="button">Ask</button>
+            </div>
+            <div class="ai-query-result" id="aiQueryResult" aria-live="polite"></div>
+          </div>
         </div>
 
-        <p class="stage" id="stage" aria-live="polite">
-          Select an emergency location on the map or via Quick Zone.
-        </p>
-
-        <div class="sim-controls" aria-label="Animation controls">
-          <button class="btn" id="pauseSim" type="button" disabled>Pause</button>
-          <button class="btn danger" id="stopSim" type="button" disabled>Stop</button>
+        <!-- TAB 3: ASSIGNED UNITS -->
+        <div class="tab-pane" data-pane="vehicles" role="tabpanel" hidden>
+          <div class="sim-controls" aria-label="Simulation controls">
+            <button class="btn" id="pauseSim" type="button" disabled>Pause</button>
+            <button class="btn danger" id="stopSim" type="button" disabled>Stop</button>
+          </div>
+          <div class="active-ops" id="activeOps" aria-label="Active operations"></div>
+          <div class="units" id="units" aria-label="Dispatched unit progress"></div>
         </div>
 
-        <div class="active-ops" id="activeOps" aria-label="Active operations"></div>
-        <div class="units" id="units" aria-label="Dispatched unit progress"></div>
-      </section>
-    </section>
+        <!-- TAB 4: ROUTE DETAILS -->
+        <div class="tab-pane" data-pane="routes" role="tabpanel" hidden>
+          <div class="inspector-card">
+            <h3>Active Road Routes</h3>
+            <div id="routeDetailsList" class="route-details-list">
+              <p class="muted-text">No active vehicle routes for the selected incident.</p>
+            </div>
+          </div>
+        </div>
 
-    <section class="diagnostics-panel" id="diagnosticsPanel" aria-labelledby="diagHeading" hidden>
-      <div class="diagnostics-head">
-        <h2 id="diagHeading">Diagnostics &amp; Error Tracker</h2>
-        <div class="diagnostics-tools">
-          <label class="sr-only" for="logFilter">Filter severity</label>
-          <select id="logFilter" aria-label="Filter log severity">
-            <option value="all">All events</option>
-            <option value="error">Errors only</option>
-            <option value="warn">Warnings only</option>
-            <option value="info">Info only</option>
-          </select>
-          <button class="btn" id="exportErrors" type="button">Export JSON</button>
-          <button class="btn" id="clearErrors" type="button">Clear log</button>
-          <button class="btn" id="closeDiagnostics" type="button">Close</button>
+        <!-- TAB 5: TIMELINE -->
+        <div class="tab-pane" data-pane="timeline" role="tabpanel" hidden>
+          <div class="inspector-card">
+            <h3>Operational Audit Timeline</h3>
+            <ol class="timeline-list" id="incidentTimelineList">
+              <li class="muted-text">No events recorded yet.</li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- TAB 6: LIVE GPS -->
+        <div class="tab-pane" data-pane="gps" role="tabpanel" hidden>
+          <div class="inspector-card">
+            <h3>GPS Telemetry &amp; Mode Isolation</h3>
+            <p class="muted-text" id="gpsModeNotice">
+              Currently operating in <strong>Simulation Mode</strong>. Simulated positions are never mixed with live GPS telemetry.
+            </p>
+            <div id="gpsTelemetryList" class="gps-list"></div>
+          </div>
         </div>
       </div>
-      <ul class="error-list" id="errorList" aria-live="polite"></ul>
-    </section>
+    </aside>
   </main>
 
+  <!-- MOBILE BOTTOM NAVIGATION -->
+  <nav class="mobile-nav" aria-label="Mobile command navigation">
+    <button class="mobile-nav-btn active" type="button" data-mobile-view="map">Map</button>
+    <button class="mobile-nav-btn" type="button" data-mobile-view="queue">Queue</button>
+    <button class="mobile-nav-btn" type="button" data-mobile-view="inspector">Inspector</button>
+  </nav>
+
+  <!-- NOTIFICATIONS DRAWER -->
+  <section class="floating-drawer" id="notificationsPanel" aria-labelledby="notifHeading" hidden>
+    <div class="diagnostics-head">
+      <h2 id="notifHeading">Command Notifications</h2>
+      <button class="btn" id="closeNotifications" type="button">Close</button>
+    </div>
+    <ul class="error-list" id="notificationsList" aria-live="polite"></ul>
+  </section>
+
+  <!-- DIAGNOSTICS DRAWER -->
+  <section class="floating-drawer" id="diagnosticsPanel" aria-labelledby="diagHeading" hidden>
+    <div class="diagnostics-head">
+      <h2 id="diagHeading">Diagnostics &amp; Error Tracker</h2>
+      <div class="diagnostics-tools">
+        <label class="sr-only" for="logFilter">Filter severity</label>
+        <select id="logFilter" aria-label="Filter log severity">
+          <option value="all">All events</option>
+          <option value="error">Errors only</option>
+          <option value="warn">Warnings only</option>
+          <option value="info">Info only</option>
+        </select>
+        <button class="btn" id="exportErrors" type="button">Export JSON</button>
+        <button class="btn" id="clearErrors" type="button">Clear</button>
+        <button class="btn" id="closeDiagnostics" type="button">Close</button>
+      </div>
+    </div>
+    <ul class="error-list" id="errorList" aria-live="polite"></ul>
+  </section>
+
+  <!-- SETTINGS / MAPBOX TOKEN DIALOG -->
   <dialog class="token-dialog" id="tokenDialog" aria-labelledby="tokenDialogTitle">
-    <h2 id="tokenDialogTitle" class="dialog-title">Mapbox Public Token Settings</h2>
+    <h2 id="tokenDialogTitle" class="dialog-title">Command Center Settings</h2>
     <p class="hint">
       Enter a publishable Mapbox token (<code>pk.*</code>) stored only in your browser's localStorage.
     </p>
@@ -239,6 +459,16 @@
       <button class="btn" id="resetToken" type="button">Restore default</button>
       <button class="btn" id="closeTokenDialog" type="button">Cancel</button>
       <button class="btn primary" id="saveToken" type="button">Save token</button>
+    </div>
+  </dialog>
+
+  <!-- CONFIRMATION DIALOG FOR CONSEQUENTIAL DISPATCH ACTIONS -->
+  <dialog class="token-dialog" id="confirmDialog" aria-labelledby="confirmDialogTitle">
+    <h2 id="confirmDialogTitle" class="dialog-title">Confirm Command Action</h2>
+    <p class="hint" id="confirmDialogMessage">Proceed with this dispatch operation?</p>
+    <div class="dialog-actions">
+      <button class="btn" id="confirmCancelBtn" type="button">Cancel</button>
+      <button class="btn primary" id="confirmAcceptBtn" type="button">Confirm</button>
     </div>
   </dialog>
 
