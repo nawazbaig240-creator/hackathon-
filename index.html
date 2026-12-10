@@ -163,6 +163,7 @@
           <button class="btn primary" id="dispatch" type="button" disabled>
             Select a location to dispatch
           </button>
+          <button class="btn" id="relocateIncident" type="button" hidden>Reroute active</button>
           <button class="btn" id="clear" type="button">Clear</button>
         </div>
       </section>
@@ -196,6 +197,11 @@
         <p class="stage" id="stage" aria-live="polite">
           Select an emergency location on the map or via Quick Zone.
         </p>
+
+        <div class="sim-controls" aria-label="Animation controls">
+          <button class="btn" id="pauseSim" type="button" disabled>Pause</button>
+          <button class="btn danger" id="stopSim" type="button" disabled>Stop</button>
+        </div>
 
         <div class="active-ops" id="activeOps" aria-label="Active operations"></div>
         <div class="units" id="units" aria-label="Dispatched unit progress"></div>

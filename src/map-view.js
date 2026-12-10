@@ -63,6 +63,45 @@
     let mapReady = false;
     let vehicleFeatures = [];
     let vehicleCollection = { type: "FeatureCollection", features: [] };
+    let activePopup = null;
+    let selectedVehicleId = null;
+
+    function buildPopupNode(v) {
+      const wrap = document.createElement("div");
+      wrap.className = "vehicle-popup";
+
+      const title = document.createElement("strong");
+      title.textContent = `${v.id} · ${v.type}`;
+      wrap.appendChild(title);
+
+      const etaText =
+        v.status === "Available"
+          ? "Standby"
+          : v.etaSeconds > 0
+            ? v.etaSeconds >= 60
+              ? `${Math.ceil(v.etaSeconds / 60)} min`
+              : `${v.etaSeconds} sec`
+            : "Arrived";
+      const remKm = v.distanceMeters
+        ? `${((v.distanceMeters * (1 - (v.progress || 0) / 100)) / 1000).toFixed(2)} km`
+        : "0.00 km";
+      const destText = v.destination
+        ? `${v.incidentId || ""} (${v.destination[1].toFixed(4)}, ${v.destination[0].toFixed(4)})`
+        : v.base || "Base";
+
+      const rows = [
+        `Status: ${v.status} (${v.trackingMode === "gps" ? "Live GPS" : "Simulated"})`,
+        `Destination: ${destText}`,
+        `Speed: ${v.speedKmh || 0} km/h`,
+        `Remaining: ${remKm} · ETA: ${etaText}`
+      ];
+      for (let i = 0; i < rows.length; i++) {
+        const line = document.createElement("div");
+        line.textContent = rows[i];
+        wrap.appendChild(line);
+      }
+      return wrap;
+    }
 
     function init(initialVehicles) {
       vehicleFeatures = initialVehicles.map((v) => ({
@@ -165,7 +204,24 @@
             type: "line",
             source: "routes",
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": ["get", "colour"], "line-width": 5, "line-opacity": 1 }
+            paint: { "line-color": ["get", "colour"], "line-width": 5, "line-opacity": 0.95 }
+          });
+
+          map.addSource("route-endpoints", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: [] }
+          });
+
+          map.addLayer({
+            id: "route-endpoints-layer",
+            type: "circle",
+            source: "route-endpoints",
+            paint: {
+              "circle-radius": 5,
+              "circle-color": ["get", "colour"],
+              "circle-stroke-width": 2,
+              "circle-stroke-color": "#0f172a"
+            }
           });
 
           map.addSource("vehicles", {
@@ -188,10 +244,39 @@
             }
           });
 
+          map.on("mouseenter", "vehicle-symbols", () => {
+            map.getCanvas().style.cursor = "pointer";
+          });
+
+          map.on("mouseleave", "vehicle-symbols", () => {
+            map.getCanvas().style.cursor = "";
+          });
+
+          map.on("click", "vehicle-symbols", (event) => {
+            const feature = event.features?.[0];
+            const vehicleId = feature?.properties?.id;
+            const vehicle = opts.getVehicleById?.(vehicleId);
+            if (!vehicle) return;
+            selectedVehicleId = vehicleId;
+            if (activePopup) activePopup.remove();
+            activePopup = new mapboxgl.Popup({ closeButton: true, offset: 18 })
+              .setLngLat([vehicle.lng, vehicle.lat])
+              .setDOMContent(buildPopupNode(vehicle))
+              .addTo(map);
+            activePopup.on("close", () => {
+              if (selectedVehicleId === vehicleId) {
+                selectedVehicleId = null;
+                activePopup = null;
+              }
+            });
+          });
+
           opts.onLoad?.();
         });
 
         map.on("click", (event) => {
+          const hit = map.queryRenderedFeatures(event.point, { layers: ["vehicle-symbols"] });
+          if (hit && hit.length > 0) return;
           opts.onMapClick?.([event.lngLat.lng, event.lngLat.lat]);
         });
 
@@ -216,6 +301,9 @@
         f.properties.bearing = v.bearing;
         f.geometry.coordinates[0] = v.lng;
         f.geometry.coordinates[1] = v.lat;
+        if (selectedVehicleId === v.id && activePopup) {
+          activePopup.setLngLat([v.lng, v.lat]).setDOMContent(buildPopupNode(v));
+        }
       }
       map.getSource("vehicles")?.setData(vehicleCollection);
     }
@@ -223,24 +311,45 @@
     function updateRoutes(vehicles, getOperation) {
       if (!mapReady || !map) return;
       const features = [];
+      const endpointFeatures = [];
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
         if (!v.route) continue;
         const op = getOperation(v.incidentId);
-        const isDone = op && (op.status === "Rescue active" || op.status === "Completed");
-        features.push({
-          type: "Feature",
-          properties: {
-            id: v.id,
-            colour: isDone ? "#34d399" : v.isFallback ? "#fbbf24" : "#f43f5e"
-          },
-          geometry: {
-            type: "LineString",
-            coordinates: v.route
-          }
-        });
+        if (op && op.status === "Completed") continue;
+
+        const isRescuing = op && op.status === "Rescue active";
+        const typeColor = config.VEHICLE_TYPES[v.type]?.colour || "#38bdf8";
+        const routeColor = isRescuing ? "#34d399" : v.isFallback ? "#fbbf24" : typeColor;
+        const remainingCoords = v.prepared
+          ? geo.sliceRemainingRoute(v.prepared, (v.progress || 0) / 100)
+          : v.route;
+
+        if (remainingCoords.length >= 2) {
+          features.push({
+            type: "Feature",
+            properties: { id: v.id, type: v.type, colour: routeColor },
+            geometry: { type: "LineString", coordinates: remainingCoords }
+          });
+        }
+
+        if (v.origin) {
+          endpointFeatures.push({
+            type: "Feature",
+            properties: { role: "origin", colour: routeColor },
+            geometry: { type: "Point", coordinates: v.origin }
+          });
+        }
+        if (v.destination) {
+          endpointFeatures.push({
+            type: "Feature",
+            properties: { role: "destination", colour: "#f43f5e" },
+            geometry: { type: "Point", coordinates: v.destination }
+          });
+        }
       }
       map.getSource("routes")?.setData({ type: "FeatureCollection", features });
+      map.getSource("route-endpoints")?.setData({ type: "FeatureCollection", features: endpointFeatures });
     }
 
     function createIncidentMarker(point, text, cssClass) {

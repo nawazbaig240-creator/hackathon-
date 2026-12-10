@@ -18,6 +18,7 @@
   const mapView = SR.createMapView({
     containerId: "map",
     tracker,
+    getVehicleById: (id) => engine.getVehicles().find((v) => v.id === id) || null,
     onLoad: () => ui.showToast(`${engine.getVehicles().length} Hyderabad emergency vehicles ready.`),
     onMapClick: (point) => selectPoint(point, "Road location selected"),
     onOfflineFallback: () => {
@@ -31,6 +32,8 @@
   let activeOpId = null;
   let rafId = null;
   let lastFrameTime = 0;
+  let lastRouteSyncTime = 0;
+  let isPaused = false;
   let rescueIntervalId = null;
   let pendingSnapController = null;
   let currentLogFilter = "all";
@@ -77,6 +80,13 @@
     } else {
       btn.disabled = false;
       btn.textContent = "Dispatch swarm";
+    }
+
+    const relocateBtn = $("relocateIncident");
+    if (relocateBtn) {
+      const activeOp = activeOpId ? engine.getOperation(activeOpId) : null;
+      const canRelocate = Boolean(pendingIncident && activeOp && activeOp.status === "En route");
+      relocateBtn.hidden = !canRelocate;
     }
   }
 
@@ -138,14 +148,17 @@
     refreshSwarmPreview();
   }
 
-  function syncRouteModeBadge(usedFallback) {
+  function syncRouteModeBadge(profileOrFallback) {
     const badge = $("routeModeBadge");
     if (!badge) return;
-    if (usedFallback) {
+    if (profileOrFallback === true || profileOrFallback === "fallback") {
       badge.textContent = "● Fallback corridor active";
       badge.className = "badge warn";
+    } else if (profileOrFallback === "driving") {
+      badge.textContent = "● Standard road routing";
+      badge.className = "badge live";
     } else {
-      badge.textContent = "● Road-only dispatch";
+      badge.textContent = "● Live traffic routing";
       badge.className = "badge live";
     }
   }
@@ -208,11 +221,61 @@
     }
   }
 
+  function syncSimButtons() {
+    const pauseBtn = $("pauseSim");
+    const stopBtn = $("stopSim");
+    const hasEnRoute = engine.getOperations().some((op) => op.status === "En route");
+    if (pauseBtn) {
+      pauseBtn.disabled = !hasEnRoute;
+      pauseBtn.textContent = isPaused ? "Resume" : "Pause";
+    }
+    if (stopBtn) {
+      stopBtn.disabled = engine.getOperations().length === 0;
+    }
+  }
+
+  function pauseAnimation() {
+    isPaused = true;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    syncSimButtons();
+  }
+
+  function resumeAnimation() {
+    isPaused = false;
+    syncSimButtons();
+    startAnimationLoop();
+  }
+
+  function stopAnimation() {
+    isPaused = false;
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (rescueIntervalId !== null) {
+      clearInterval(rescueIntervalId);
+      rescueIntervalId = null;
+    }
+    const ops = engine.getOperations();
+    for (let i = 0; i < ops.length; i++) {
+      releaseOperation(ops[i].id);
+    }
+    syncSimButtons();
+  }
+
   function startAnimationLoop() {
-    if (rafId !== null) return;
+    if (rafId !== null || isPaused) return;
     lastFrameTime = performance.now();
+    lastRouteSyncTime = lastFrameTime;
 
     function tick(now) {
+      if (isPaused) {
+        rafId = null;
+        return;
+      }
       const dtRealSeconds = Math.min(0.25, Math.max(0, (now - lastFrameTime) / 1000));
       lastFrameTime = now;
       const simSpeed = Number($("simSpeed")?.value) || 25;
@@ -236,7 +299,12 @@
       }
 
       updateVehicleSource();
+      if (now - lastRouteSyncTime >= 150) {
+        lastRouteSyncTime = now;
+        updateRouteSource();
+      }
       refreshActivePanel();
+      syncSimButtons();
 
       if (anyEnRoute) {
         rafId = requestAnimationFrame(tick);
@@ -262,6 +330,7 @@
         if (res && res.completed) {
           const marker = opMarkers.get(op.id);
           mapView.setMarkerAppearance(marker, `${op.id} COMPLETE`, "complete");
+          updateRouteSource();
           tracker.info("rescue", `${op.id}: All ${op.peopleTotal} people rescued.`);
           ui.showToast(`${op.id} rescue completed!`);
         }
@@ -341,11 +410,13 @@
       opMarkers.set(op.id, marker);
       activeOpId = op.id;
 
-      syncRouteModeBadge(op.usedFallback);
+      syncRouteModeBadge(op.profileUsed || op.usedFallback);
       tracker.info(
         "dispatch",
         `${op.id} dispatched ${chosen.length} units (${emergencyType}, ${severity}, ${peopleCount} people).`,
-        op.usedFallback ? "Fallback arterial route used" : "Live Mapbox road route"
+        op.usedFallback
+          ? "Fallback arterial route used"
+          : `Mapbox ${op.profileUsed || "driving-traffic"} road route`
       );
 
       ui.updateServiceAvailability(engine.availableSummary());
@@ -354,6 +425,8 @@
       refreshActivePanel();
       refreshDispatchButton();
       refreshSwarmPreview();
+      isPaused = false;
+      syncSimButtons();
 
       const allPts = [];
       chosen.forEach((v) => v.route.forEach((p) => allPts.push(p)));
@@ -367,6 +440,40 @@
       $("stage").textContent = "No vehicle moved because a valid road route could not be obtained.";
       ui.showToast(err.message, "error");
       refreshDispatchButton();
+    }
+  }
+
+  async function recalculateActiveOperation() {
+    if (!pendingIncident || !activeOpId) return;
+    const op = engine.getOperation(activeOpId);
+    if (!op || op.status !== "En route") return;
+
+    const opVehicles = engine.getVehicles().filter((v) => v.incidentId === op.id);
+    if (opVehicles.length === 0) return;
+
+    const allowFallback = Boolean($("allowFallback")?.checked);
+    try {
+      const { destination, routes } = await router.fetchSwarmRoutes(opVehicles, pendingIncident, {
+        allowFallback
+      });
+      engine.recalculateOperationRoutes(op.id, destination, routes);
+
+      const marker = opMarkers.get(op.id);
+      marker?.setLngLat(destination);
+      pendingMarker?.remove();
+      pendingMarker = null;
+      pendingIncident = null;
+      ui.setLocationSelected(null);
+
+      syncRouteModeBadge(op.profileUsed || op.usedFallback);
+      updateRouteSource();
+      refreshActivePanel();
+      refreshDispatchButton();
+      tracker.info("routing", `${op.id}: Recalculated routes to updated destination.`);
+      ui.showToast(`${op.id} routes recalculated.`);
+    } catch (err) {
+      tracker.error("routing", err, "Route recalculation failed");
+      ui.showToast(err.message, "error");
     }
   }
 
@@ -448,6 +555,12 @@
       refreshSwarmPreview();
     });
     $("dispatch")?.addEventListener("click", dispatchSwarm);
+    $("relocateIncident")?.addEventListener("click", recalculateActiveOperation);
+    $("pauseSim")?.addEventListener("click", () => {
+      if (isPaused) resumeAnimation();
+      else pauseAnimation();
+    });
+    $("stopSim")?.addEventListener("click", stopAnimation);
     $("reset")?.addEventListener("click", resetAll);
 
     $("clear")?.addEventListener("click", () => {

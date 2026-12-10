@@ -96,56 +96,105 @@
         tracker?.error("routing", err);
         if (requestOpts.allowFallback) {
           tracker?.warn("routing", "Using local arterial fallback route (invalid token).");
-          return geo.synthesizeFallbackRoute(start, end, requestOpts.speedKmh);
+          const fb = geo.synthesizeFallbackRoute(start, end, requestOpts.speedKmh);
+          return { ...fb, profileUsed: "fallback" };
         }
         throw err;
       }
 
       const coords = `${start[0]},${start[1]};${end[0]},${end[1]}`;
+      const profiles = requestOpts.profile ? [requestOpts.profile] : ["driving-traffic", "driving"];
+      let lastError = null;
+
+      for (let p = 0; p < profiles.length; p++) {
+        const profile = profiles[p];
+        const url =
+          `https://api.mapbox.com/directions/v5/mapbox/${profile}/` +
+          coords +
+          "?geometries=geojson&overview=full&steps=true&alternatives=false&continue_straight=true&access_token=" +
+          encodeURIComponent(token);
+
+        try {
+          const response = await fetchWithTimeout(url, requestOpts.signal);
+          const data = await response.json().catch(() => ({}));
+          const route = data?.routes?.[0];
+          const geometry = route?.geometry?.coordinates;
+
+          if (!response.ok || !Array.isArray(geometry) || geometry.length < 2) {
+            const reason = data?.message || `Mapbox Directions (${profile}) HTTP ${response.status || "error"}`;
+            throw new Error(reason);
+          }
+
+          const result = {
+            coordinates: geometry,
+            duration: Number.isFinite(route.duration) ? route.duration : 60,
+            distance: Number.isFinite(route.distance) ? route.distance : geo.prepareRoute(geometry).total,
+            start: data.waypoints?.[0]?.location || geometry[0],
+            end: data.waypoints?.[1]?.location || geometry[geometry.length - 1],
+            isFallback: false,
+            profileUsed: profile,
+            fromCache: false
+          };
+
+          cacheSet(routeCache, key, result);
+          return result;
+        } catch (err) {
+          if (requestOpts.signal?.aborted) {
+            throw err;
+          }
+          lastError = err;
+          if (p < profiles.length - 1) {
+            tracker?.warn(
+              "routing",
+              `${profile} unavailable; retrying with ${profiles[p + 1]}.`,
+              err.message
+            );
+          }
+        }
+      }
+
+      tracker?.error("routing", lastError, `route ${coordKey(start)} -> ${coordKey(end)}`);
+      if (requestOpts.allowFallback) {
+        tracker?.warn(
+          "routing",
+          "Live road routing failed; switched to local arterial fallback.",
+          lastError?.message
+        );
+        const fb = geo.synthesizeFallbackRoute(start, end, requestOpts.speedKmh);
+        return { ...fb, profileUsed: "fallback" };
+      }
+      throw lastError || new Error("Routing failed.");
+    }
+
+    async function matchGpsTrace(coordinates, reqOptions) {
+      if (!Array.isArray(coordinates) || coordinates.length < 2) {
+        throw new Error("GPS trace requires at least 2 coordinates.");
+      }
+      const token = getToken();
+      if (!config.isValidMapboxPublicToken(token)) {
+        throw new Error("Missing or invalid Mapbox public access token.");
+      }
+      const requestOpts = reqOptions || {};
+      const coords = coordinates.slice(-25).map((pt) => `${pt[0]},${pt[1]}`).join(";");
       const url =
-        "https://api.mapbox.com/directions/v5/mapbox/driving-traffic/" +
+        "https://api.mapbox.com/matching/v5/mapbox/driving/" +
         coords +
-        "?geometries=geojson&overview=full&steps=true&alternatives=false&continue_straight=true&access_token=" +
+        "?geometries=geojson&overview=full&steps=true&access_token=" +
         encodeURIComponent(token);
 
-      try {
-        const response = await fetchWithTimeout(url, requestOpts.signal);
-        const data = await response.json().catch(() => ({}));
-        const route = data?.routes?.[0];
-        const geometry = route?.geometry?.coordinates;
-
-        if (!response.ok || !Array.isArray(geometry) || geometry.length < 2) {
-          const reason = data?.message || `Mapbox Directions HTTP ${response.status || "error"}`;
-          throw new Error(reason);
-        }
-
-        const result = {
-          coordinates: geometry,
-          duration: Number.isFinite(route.duration) ? route.duration : 60,
-          distance: Number.isFinite(route.distance) ? route.distance : geo.prepareRoute(geometry).total,
-          start: data.waypoints?.[0]?.location || geometry[0],
-          end: data.waypoints?.[1]?.location || geometry[geometry.length - 1],
-          isFallback: false,
-          fromCache: false
-        };
-
-        cacheSet(routeCache, key, result);
-        return result;
-      } catch (err) {
-        if (requestOpts.signal?.aborted) {
-          throw err;
-        }
-        tracker?.error("routing", err, `route ${coordKey(start)} -> ${coordKey(end)}`);
-        if (requestOpts.allowFallback) {
-          tracker?.warn(
-            "routing",
-            "Live road routing failed; switched to local arterial fallback.",
-            err.message
-          );
-          return geo.synthesizeFallbackRoute(start, end, requestOpts.speedKmh);
-        }
-        throw err;
+      const response = await fetchWithTimeout(url, requestOpts.signal);
+      const data = await response.json().catch(() => ({}));
+      const match = data?.matchings?.[0];
+      const geometry = match?.geometry?.coordinates;
+      if (!response.ok || !Array.isArray(geometry) || geometry.length < 2) {
+        throw new Error(data?.message || `Mapbox Map Matching HTTP ${response.status || "error"}`);
       }
+      return {
+        coordinates: geometry,
+        duration: Number.isFinite(match.duration) ? match.duration : 0,
+        distance: Number.isFinite(match.distance) ? match.distance : geo.prepareRoute(geometry).total,
+        matchedPoint: geometry[geometry.length - 1]
+      };
     }
 
     async function snapToRoad(point, reqOptions) {
@@ -239,6 +288,7 @@
       getRoute,
       snapToRoad,
       fetchSwarmRoutes,
+      matchGpsTrace,
       clearCache,
       cacheStats
     };

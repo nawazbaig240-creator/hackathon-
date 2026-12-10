@@ -108,3 +108,67 @@ test("getRoute handles invalid token and aborted signals cleanly", async () => {
     /User clicked elsewhere/
   );
 });
+
+test("getRoute falls back from driving-traffic to driving and matchGpsTrace snaps GPS traces", async () => {
+  const tracker = createErrorTracker();
+  const calledUrls = [];
+
+  const router = createRouter({
+    tracker,
+    getToken: () => config.getMapboxToken(),
+    fetchImpl: async (url) => {
+      calledUrls.push(url);
+      if (url.includes("/directions/v5/mapbox/driving-traffic/")) {
+        return mockResponse(false, 422, { message: "Traffic profile unavailable" });
+      }
+      if (url.includes("/directions/v5/mapbox/driving/")) {
+        return mockResponse(true, 200, {
+          routes: [
+            {
+              duration: 95,
+              distance: 1100,
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [78.45, 17.42],
+                  [78.46, 17.42],
+                  [78.46, 17.43]
+                ]
+              }
+            }
+          ],
+          waypoints: [{ location: [78.45, 17.42] }, { location: [78.46, 17.43] }]
+        });
+      }
+      if (url.includes("/matching/v5/mapbox/driving/")) {
+        return mockResponse(true, 200, {
+          matchings: [
+            {
+              duration: 40,
+              distance: 500,
+              geometry: {
+                type: "LineString",
+                coordinates: [
+                  [78.4501, 17.4201],
+                  [78.455, 17.4201]
+                ]
+              }
+            }
+          ]
+        });
+      }
+      return mockResponse(false, 404, {});
+    }
+  });
+
+  const route = await router.getRoute([78.45, 17.42], [78.46, 17.43], { allowFallback: false });
+  assert.equal(route.profileUsed, "driving");
+  assert.equal(route.isFallback, false);
+  assert.ok(calledUrls.some((u) => u.includes("geometries=geojson&overview=full&steps=true")));
+
+  const matched = await router.matchGpsTrace([
+    [78.45, 17.42],
+    [78.455, 17.42]
+  ]);
+  assert.deepEqual(matched.matchedPoint, [78.455, 17.4201]);
+});

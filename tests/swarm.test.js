@@ -121,3 +121,83 @@ test("swarm engine supports concurrent incidents, proportional ETA arrival, resc
   assert.equal(engine.countAvailable(), 30);
   assert.equal(vFast.status, "Available");
 });
+
+test("curved intersection movement, route slicing, recalculation, completion cleanup, and real GPS isolation", () => {
+  const geo = require("../src/geo");
+  const engine = swarm.createSwarmEngine();
+  const amb = swarm.selectSwarmVehicles(engine.getVehicles(), ["Ambulance"], [78.48, 17.41], {
+    autoSwarm: false
+  })[0];
+
+  // L-shaped road turn (East then North)
+  const curvedCoords = [
+    [78.45, 17.41],
+    [78.46, 17.41],
+    [78.46, 17.42]
+  ];
+  const op = engine.assignRoutesToOperation({
+    incident: [78.46, 17.42],
+    vehicles: [amb],
+    routes: [
+      {
+        coordinates: curvedCoords,
+        duration: 100,
+        distance: 2100,
+        start: curvedCoords[0],
+        end: curvedCoords[2],
+        isFallback: false,
+        profileUsed: "driving-traffic"
+      }
+    ],
+    peopleCount: 2,
+    severity: "Low",
+    emergencyType: "Medical emergency"
+  });
+
+  // At 25s (first leg, heading East ~90 deg)
+  engine.stepMovement(op.id, 25);
+  assert.ok(amb.bearing > 75 && amb.bearing < 105, `Expected East bearing, got ${amb.bearing}`);
+
+  // Remaining route should start near current vehicle position and end at destination
+  const remaining = geo.sliceRemainingRoute(amb.prepared, amb.progress / 100);
+  assert.ok(remaining.length >= 2);
+  assert.deepEqual(remaining[remaining.length - 1], [78.46, 17.42]);
+
+  // At 75s (second leg after intersection, heading North ~0 deg)
+  engine.stepMovement(op.id, 50);
+  assert.ok(amb.bearing < 15 || amb.bearing > 345, `Expected North bearing, got ${amb.bearing}`);
+
+  // Recalculate route when destination changes
+  engine.recalculateOperationRoutes(op.id, [78.47, 17.43], [
+    {
+      coordinates: [
+        [amb.lng, amb.lat],
+        [78.47, 17.43]
+      ],
+      duration: 60,
+      distance: 1400,
+      start: [amb.lng, amb.lat],
+      end: [78.47, 17.43],
+      isFallback: false,
+      profileUsed: "driving"
+    }
+  ]);
+  assert.deepEqual(op.incident, [78.47, 17.43]);
+  assert.equal(op.profileUsed, "driving");
+
+  // Real GPS position must NOT be overwritten by simulated stepMovement
+  engine.ingestGpsPosition(amb.id, 78.465, 17.425, { speedKmh: 64, bearing: 45 });
+  engine.stepMovement(op.id, 10);
+  assert.equal(amb.lng, 78.465);
+  assert.equal(amb.lat, 17.425);
+  assert.equal(amb.speedKmh, 64);
+
+  // Switch back to sim, finish movement + rescue -> route cleared on completion
+  engine.setVehicleTrackingMode(amb.id, "sim");
+  engine.stepMovement(op.id, 120);
+  assert.equal(op.status, "Rescue active");
+  engine.stepRescue(op.id);
+  engine.stepRescue(op.id);
+  assert.equal(op.status, "Completed");
+  assert.equal(amb.route, null, "Completed incident route should be cleared/archived");
+});

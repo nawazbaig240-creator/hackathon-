@@ -40,14 +40,20 @@
       lat,
       home: [lng, lat],
       status: "Available",
+      trackingMode: "sim",
       incidentId: null,
       bearing: 0,
+      speedKmh: config.VEHICLE_TYPES[type]?.speedKmh || 45,
+      origin: null,
+      destination: null,
       route: null,
       prepared: null,
       duration: 0,
+      etaSeconds: 0,
       distanceMeters: 0,
       progress: 0,
-      isFallback: false
+      isFallback: false,
+      profileUsed: null
     }));
   }
 
@@ -187,6 +193,7 @@
       let maxDuration = 0;
       let totalDistance = 0;
       let usedFallback = false;
+      let usedStandardDriving = false;
       const vehicleIds = [];
 
       for (let i = 0; i < selectedVehicles.length; i++) {
@@ -194,22 +201,29 @@
         const route = routes[i];
         const prepared = geo.prepareRoute(route.coordinates);
         const duration = Math.max(10, Number(route.duration) || 60);
+        const distanceMeters = Number(route.distance) || prepared.total;
 
         vehicle.route = route.coordinates;
         vehicle.prepared = prepared;
         vehicle.duration = duration;
-        vehicle.distanceMeters = Number(route.distance) || prepared.total;
+        vehicle.etaSeconds = Math.ceil(duration);
+        vehicle.distanceMeters = distanceMeters;
+        vehicle.speedKmh = Math.max(1, Math.round((distanceMeters / duration) * 3.6));
+        vehicle.origin = [route.start[0], route.start[1]];
+        vehicle.destination = [incidentPoint[0], incidentPoint[1]];
         vehicle.lng = route.start[0];
         vehicle.lat = route.start[1];
         vehicle.status = "Responding";
         vehicle.incidentId = opId;
         vehicle.progress = 0;
         vehicle.isFallback = Boolean(route.isFallback);
+        vehicle.profileUsed = route.profileUsed || (route.isFallback ? "fallback" : "driving-traffic");
         vehicle.bearing = geo.routeBearing(route.coordinates[0], route.coordinates[1]);
 
         if (duration > maxDuration) maxDuration = duration;
-        totalDistance += vehicle.distanceMeters;
+        totalDistance += distanceMeters;
         if (route.isFallback) usedFallback = true;
+        else if (vehicle.profileUsed === "driving") usedStandardDriving = true;
         vehicleIds.push(vehicle.id);
       }
 
@@ -223,6 +237,7 @@
         vehicleIds,
         status: "En route",
         usedFallback,
+        profileUsed: usedFallback ? "fallback" : usedStandardDriving ? "driving" : "driving-traffic",
         maxRouteDuration: maxDuration,
         totalDistanceMeters: totalDistance,
         elapsedSimSeconds: 0,
@@ -246,6 +261,26 @@
       const opVehicles = vehicles.filter((v) => v.incidentId === opId);
       for (let i = 0; i < opVehicles.length; i++) {
         const vehicle = opVehicles[i];
+        if (vehicle.trackingMode === "gps") {
+          const distLeft = vehicle.destination ? geo.distance([vehicle.lng, vehicle.lat], vehicle.destination) : 0;
+          if (distLeft <= 35) {
+            vehicle.status = "On scene";
+            vehicle.progress = 100;
+            vehicle.etaSeconds = 0;
+            progressSum += 1;
+          } else {
+            allArrived = false;
+            const total = Math.max(vehicle.distanceMeters || 1, 1);
+            const ratio = geo.clamp(1 - distLeft / total, 0, 0.99);
+            vehicle.progress = Math.round(ratio * 100);
+            const speedMps = Math.max(1, ((vehicle.speedKmh || 40) * 1000) / 3600);
+            vehicle.etaSeconds = Math.ceil(distLeft / speedMps);
+            if (vehicle.etaSeconds > remainingMax) remainingMax = vehicle.etaSeconds;
+            progressSum += ratio;
+          }
+          continue;
+        }
+
         const ratio = geo.clamp(op.elapsedSimSeconds / Math.max(vehicle.duration, 10), 0, 1);
         const sample = geo.sampleRoute(vehicle.prepared, ratio);
 
@@ -258,6 +293,7 @@
         if (ratio < 1) {
           allArrived = false;
           const rem = Math.max(0, vehicle.duration - op.elapsedSimSeconds);
+          vehicle.etaSeconds = Math.ceil(rem);
           if (rem > remainingMax) remainingMax = rem;
         } else {
           const endpoint = vehicle.route[vehicle.route.length - 1];
@@ -265,6 +301,7 @@
           vehicle.lat = endpoint[1];
           vehicle.status = "On scene";
           vehicle.progress = 100;
+          vehicle.etaSeconds = 0;
         }
       }
 
@@ -303,6 +340,9 @@
         op.progressPct = 100;
         for (let i = 0; i < opVehicles.length; i++) {
           opVehicles[i].status = "Standby on scene";
+          opVehicles[i].route = null;
+          opVehicles[i].prepared = null;
+          opVehicles[i].etaSeconds = 0;
         }
       }
 
@@ -310,6 +350,89 @@
         operation: op,
         completed: op.status === "Completed"
       };
+    }
+
+    function recalculateOperationRoutes(opId, newDestination, routes) {
+      const op = operations.get(opId);
+      if (!op || !geo.isValidCoordinate(newDestination) || !Array.isArray(routes)) {
+        return null;
+      }
+      const opVehicles = vehicles.filter((v) => v.incidentId === opId);
+      let maxDuration = 0;
+      let totalDistance = 0;
+      let usedFallback = false;
+      let usedStandardDriving = false;
+
+      for (let i = 0; i < opVehicles.length; i++) {
+        const vehicle = opVehicles[i];
+        const route = routes[i];
+        if (!route || !Array.isArray(route.coordinates) || route.coordinates.length < 2) continue;
+        const prepared = geo.prepareRoute(route.coordinates);
+        const duration = Math.max(10, Number(route.duration) || 60);
+        const distanceMeters = Number(route.distance) || prepared.total;
+
+        vehicle.route = route.coordinates;
+        vehicle.prepared = prepared;
+        vehicle.duration = duration;
+        vehicle.etaSeconds = Math.ceil(duration);
+        vehicle.distanceMeters = distanceMeters;
+        vehicle.speedKmh = Math.max(1, Math.round((distanceMeters / duration) * 3.6));
+        vehicle.origin = [vehicle.lng, vehicle.lat];
+        vehicle.destination = [newDestination[0], newDestination[1]];
+        vehicle.progress = 0;
+        vehicle.status = "Responding";
+        vehicle.isFallback = Boolean(route.isFallback);
+        vehicle.profileUsed = route.profileUsed || (route.isFallback ? "fallback" : "driving-traffic");
+        vehicle.bearing = geo.routeBearing(route.coordinates[0], route.coordinates[1]);
+
+        if (duration > maxDuration) maxDuration = duration;
+        totalDistance += distanceMeters;
+        if (route.isFallback) usedFallback = true;
+        else if (vehicle.profileUsed === "driving") usedStandardDriving = true;
+      }
+
+      op.incident = [newDestination[0], newDestination[1]];
+      op.status = "En route";
+      op.elapsedSimSeconds = 0;
+      op.maxRouteDuration = maxDuration;
+      op.totalDistanceMeters = totalDistance;
+      op.usedFallback = usedFallback;
+      op.profileUsed = usedFallback ? "fallback" : usedStandardDriving ? "driving" : "driving-traffic";
+      op.etaSeconds = Math.ceil(maxDuration);
+      return op;
+    }
+
+    function setVehicleTrackingMode(vehicleId, mode) {
+      const vehicle = vehicles.find((v) => v.id === vehicleId);
+      if (!vehicle) return null;
+      vehicle.trackingMode = mode === "gps" ? "gps" : "sim";
+      return vehicle;
+    }
+
+    function ingestGpsPosition(vehicleId, lng, lat, meta) {
+      if (!geo.isValidCoordinate([lng, lat])) {
+        throw new Error("Invalid GPS coordinates supplied.");
+      }
+      const vehicle = vehicles.find((v) => v.id === vehicleId);
+      if (!vehicle) return null;
+
+      const prev = [vehicle.lng, vehicle.lat];
+      const next = [lng, lat];
+      const movedMeters = geo.distance(prev, next);
+      const opts = meta || {};
+
+      vehicle.trackingMode = "gps";
+      if (Number.isFinite(opts.bearing)) {
+        vehicle.bearing = ((opts.bearing % 360) + 360) % 360;
+      } else if (movedMeters > 1) {
+        vehicle.bearing = geo.routeBearing(prev, next);
+      }
+      if (Number.isFinite(opts.speedKmh) && opts.speedKmh >= 0) {
+        vehicle.speedKmh = Math.round(opts.speedKmh);
+      }
+      vehicle.lng = lng;
+      vehicle.lat = lat;
+      return vehicle;
     }
 
     function releaseOperationUnits(opId) {
@@ -323,14 +446,20 @@
           v.lng = v.home[0];
           v.lat = v.home[1];
           v.status = "Available";
+          v.trackingMode = "sim";
           v.incidentId = null;
+          v.origin = null;
+          v.destination = null;
           v.route = null;
           v.prepared = null;
           v.duration = 0;
+          v.etaSeconds = 0;
           v.distanceMeters = 0;
           v.progress = 0;
           v.bearing = 0;
+          v.speedKmh = config.VEHICLE_TYPES[v.type]?.speedKmh || 45;
           v.isFallback = false;
+          v.profileUsed = null;
           released++;
         }
       }
@@ -346,14 +475,20 @@
         v.lng = v.home[0];
         v.lat = v.home[1];
         v.status = "Available";
+        v.trackingMode = "sim";
         v.incidentId = null;
+        v.origin = null;
+        v.destination = null;
         v.route = null;
         v.prepared = null;
         v.duration = 0;
+        v.etaSeconds = 0;
         v.distanceMeters = 0;
         v.progress = 0;
         v.bearing = 0;
+        v.speedKmh = config.VEHICLE_TYPES[v.type]?.speedKmh || 45;
         v.isFallback = false;
+        v.profileUsed = null;
       }
     }
 
@@ -372,6 +507,9 @@
       countAvailable,
       availableSummary,
       assignRoutesToOperation,
+      recalculateOperationRoutes,
+      setVehicleTrackingMode,
+      ingestGpsPosition,
       stepMovement,
       stepRescue,
       releaseOperationUnits,

@@ -137,6 +137,48 @@
     };
   }
 
+  function sliceRemainingRoute(prepared, ratio) {
+    if (!prepared || !Array.isArray(prepared.coordinates) || prepared.coordinates.length < 2) {
+      return [];
+    }
+    const clampedRatio = clamp(ratio, 0, 1);
+    if (clampedRatio <= 0) {
+      return prepared.coordinates.map((pt) => [pt[0], pt[1]]);
+    }
+    if (clampedRatio >= 1 || prepared.total === 0) {
+      const last = prepared.coordinates[prepared.coordinates.length - 1];
+      return [[last[0], last[1]], [last[0], last[1]]];
+    }
+
+    const target = prepared.total * clampedRatio;
+    let low = 1;
+    let high = prepared.cumulative.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (prepared.cumulative[middle] < target) low = middle + 1;
+      else high = middle;
+    }
+
+    const endIndex = low;
+    const startIndex = endIndex - 1;
+    const start = prepared.coordinates[startIndex];
+    const end = prepared.coordinates[endIndex];
+    const segmentStart = prepared.cumulative[startIndex];
+    const segmentLength = prepared.cumulative[endIndex] - segmentStart;
+    const local = segmentLength > 0 ? (target - segmentStart) / segmentLength : 0;
+
+    const currentPoint = [
+      start[0] + (end[0] - start[0]) * local,
+      start[1] + (end[1] - start[1]) * local
+    ];
+
+    const remaining = [currentPoint];
+    for (let i = endIndex; i < prepared.coordinates.length; i++) {
+      remaining.push([prepared.coordinates[i][0], prepared.coordinates[i][1]]);
+    }
+    return remaining;
+  }
+
   function computeBounds(points) {
     if (!Array.isArray(points) || points.length === 0) {
       return null;
@@ -204,6 +246,7 @@
     routeBearing,
     prepareRoute,
     sampleRoute,
+    sliceRemainingRoute,
     computeBounds,
     synthesizeFallbackRoute
   };

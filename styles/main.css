@@ -855,6 +855,29 @@ dialog.token-dialog::backdrop {
   display: none;
 }
 
+.sim-controls {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sim-controls .btn {
+  flex: 1;
+}
+
+.vehicle-popup {
+  color: #0f172a;
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 190px;
+}
+
+.vehicle-popup strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
 .toast {
   position: fixed;
   z-index: 80;
